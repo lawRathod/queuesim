@@ -37,6 +37,12 @@ var baseRun = runCfg{horizon: horizonMs, warmup: warmupMs, reps: replications}
 // more samples to produce a CI tight enough to contain theory.
 var jacksonCfg = runCfg{horizon: 1_000_000, warmup: 100_000, reps: 20}
 
+// multiclassCfg gives the two-class M/G/1 case a longer window: the mixed
+// service distribution has a heavy tail (class 1 has mean 150 ms), so more
+// completions reduce the replication variance enough for the 95% CI to
+// cover theory without a tolerance band.
+var multiclassCfg = runCfg{horizon: 1_000_000, warmup: 100_000, reps: 20}
+
 // TestMM1 checks the two standard M/M/1 operating points. Queue length is the
 // waiting line (the processor's input buffer); wait is sojourn minus the
 // known mean service time.
@@ -206,6 +212,38 @@ func TestJacksonOpenNetwork(t *testing.T) {
 	assertLittle(t, res)
 }
 
+// TestMulticlassMG1 checks a two-class M/G/1 FCFS queue. Class 0 arrives as
+// Poisson(0.004/ms) with exponential service mean 50 ms; class 1 arrives as
+// Poisson(0.002/ms) with exponential service mean 150 ms. Both classes share
+// one server and one FIFO queue, so every class sees the same wait
+// distribution. Pollaczek-Khinchine with the mixed service time gives
+// Wq = lambda*E[S^2]/(2(1-rho)); the sojourn adds each class's own service
+// mean.
+func TestMulticlassMG1(t *testing.T) {
+	const (
+		lambda0 = 0.004
+		lambda1 = 0.002
+		mean0   = 50.0
+		mean1   = 150.0
+	)
+	lambda := lambda0 + lambda1
+	rho := lambda0*mean0 + lambda1*mean1
+	es2 := (lambda0/lambda)*2*mean0*mean0 + (lambda1/lambda)*2*mean1*mean1
+	wq := lambda * es2 / (2 * (1 - rho))
+	lq := lambda * wq
+	sojourn0 := mean0 + wq
+	sojourn1 := mean1 + wq
+
+	t.Logf("lambda=%.4f rho=%.4f E[S^2]=%.1f Wq=%.4f Lq=%.4f sojourn0=%.4f sojourn1=%.4f",
+		lambda, rho, es2, wq, lq, sojourn0, sojourn1)
+
+	res := run(t, multiclassCfg.reps, multiclassRun(multiclassCfg))
+	assertTheory(t, res, "mean_queue_len", lq)
+	assertTheory(t, res, "mean_sojourn_class0_ms", sojourn0)
+	assertTheory(t, res, "mean_sojourn_class1_ms", sojourn1)
+	assertLittle(t, res)
+}
+
 // queueRun builds one queue with a Poisson arrival source and a Processor.
 // fixed selects a deterministic service time (M/D/1); otherwise the service
 // is exponential with the same mean (M/M/1 or M/M/c). The waiting line is the
@@ -276,6 +314,99 @@ func queueRun(lambda float64, servers int, fixed bool, cfg runCfg) experiment.Ru
 			"mean_system_len": systemLen.Mean(),
 			"mean_sojourn_ms": meanSojourn,
 			"throughput":      throughput,
+		}, nil
+	}
+}
+
+// multiclassRun builds one FCFS queue and server shared by two Poisson
+// classes. Each class carries its own exponential service rate, so the
+// processor samples the class's service time from ServiceSrc in dispatch
+// order.
+func multiclassRun(cfg runCfg) experiment.RunFunc {
+	const (
+		class0 = model.TaskClass(0)
+		class1 = model.TaskClass(1)
+	)
+	return func(seed int64) (map[string]float64, error) {
+		sim, err := core.NewSimulation(seed, core.FIFOPolicy{})
+		if err != nil {
+			return nil, err
+		}
+		b := model.NewTopologyBuilder(sim)
+		b.AddQueue("waiting", 0)
+		b.AddProcessor(model.ProcessorConfig{
+			Name: "server", Budget: 1,
+			ClassService: map[model.TaskClass]model.ClassService{
+				class0: {ServiceRate: 1.0 / 50.0},
+				class1: {ServiceRate: 1.0 / 150.0},
+			},
+			ServiceSrc: sim.Substream("validation.multiclass.service"),
+		})
+		b.Feed(b.Queue("waiting"), b.Processor("server"))
+		b.SetEnd(cfg.horizon)
+
+		waiting := b.Queue("waiting")
+		server := b.Processor("server")
+		queueLen := &experiment.WarmupMean{WarmupMs: cfg.warmup}
+		systemLen := &experiment.WarmupMean{WarmupMs: cfg.warmup}
+		var sojournSum [2]float64
+		var sojournN [2]int64
+		var allSum float64
+		var allN int64
+		var servedAtWarmup uint64
+		sampledWarmup := false
+
+		server.OnComplete(func(task model.Task, at core.SimTime) {
+			if at.Int64() < cfg.warmup {
+				return
+			}
+			sojourn := float64(at.Int64() - task.BornMs)
+			sojournSum[task.Class] += sojourn
+			sojournN[task.Class]++
+			allSum += sojourn
+			allN++
+		})
+		b.AddHook(func(now core.SimTime) {
+			if !sampledWarmup && now.Int64() >= cfg.warmup {
+				servedAtWarmup = server.Served()
+				sampledWarmup = true
+			}
+			q := float64(waiting.Len() + server.InputLen())
+			queueLen.Observe(now.Int64(), q)
+			systemLen.Observe(now.Int64(), q+float64(server.InFlight()))
+		})
+
+		src0 := model.NewPoissonSource(sim, model.ArrivalConfig{
+			Queue:   waiting,
+			EndMs:   cfg.horizon,
+			Name:    "validation.multiclass.class0",
+			FirstID: 1,
+			Class:   class0,
+		}, 0.004)
+		src1 := model.NewPoissonSource(sim, model.ArrivalConfig{
+			Queue:   waiting,
+			EndMs:   cfg.horizon,
+			Name:    "validation.multiclass.class1",
+			FirstID: 1_000_001,
+			Class:   class1,
+		}, 0.002)
+		src0.Start()
+		src1.Start()
+
+		topo, err := b.Build()
+		if err != nil {
+			return nil, err
+		}
+		topo.Run()
+
+		throughput := float64(server.Served()-servedAtWarmup) / float64(cfg.horizon-cfg.warmup)
+		return map[string]float64{
+			"mean_queue_len":         queueLen.Mean(),
+			"mean_system_len":        systemLen.Mean(),
+			"mean_sojourn_ms":        allSum / float64(allN),
+			"mean_sojourn_class0_ms": sojournSum[0] / float64(sojournN[0]),
+			"mean_sojourn_class1_ms": sojournSum[1] / float64(sojournN[1]),
+			"throughput":             throughput,
 		}, nil
 	}
 }

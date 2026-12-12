@@ -247,6 +247,28 @@ For a tandem, each processor has exactly one edge to the next queue. For a fan-o
 edges are exactly what you want, but each edge duplicates the task's future
 work.
 
+### Several classes at one station
+
+`ClassService` gives one processor a different service time per class. A task
+whose class has an entry uses that entry; every other class uses the
+processor's `ServiceMs`/`ServiceRate`. Exponential class services draw from
+the processor's `ServiceSrc`, one draw per service in dispatch order, so a
+processor without `ClassService` keeps exactly its original draw sequence.
+`ArrivalConfig.Class` stamps every task a source injects; give concurrent
+sources distinct `Name` and `FirstID` values as usual.
+
+```go
+b.AddProcessor(model.ProcessorConfig{
+    Name:      "server",
+    ServiceMs: 100, // classes without an entry
+    ClassService: map[model.TaskClass]model.ClassService{
+        model.TaskActivity:   {ServiceMs: 5},
+        model.TaskWfSchedule: {ServiceRate: 1.0 / 20.0},
+    },
+    ServiceSrc: sim.Substream("server.service"),
+})
+```
+
 A `Network` adds delay and loss to one edge:
 
 ```go
@@ -419,11 +441,11 @@ with fixed seeds, runs independent replications, and asserts:
    at most about 0.2% for these runs.
 
 The cases are M/M/1 at `ρ = 0.5` and `0.8`, M/M/4 at `ρ = 0.8`
-(Erlang C), M/D/1 at `ρ = 0.8` (Pollaczek-Khinchine), a two-station
-Jackson tandem at `ρ = 0.8` per station, an M/M/1 with Bernoulli feedback
-(`p = 0.5`), an open Jackson network (`lb → app → db → app`), and a
-10-machine, 2-repairer M/M/c//N model. The whole package takes about 32
-seconds.
+(Erlang C), M/D/1 at `ρ = 0.8` (Pollaczek-Khinchine), a two-class M/G/1
+FCFS queue with mixed exponential service, a two-station Jackson tandem at
+`ρ = 0.8` per station, an M/M/1 with Bernoulli feedback (`p = 0.5`), an
+open Jackson network (`lb → app → db → app`), and a 10-machine,
+2-repairer M/M/c//N model. The whole package takes about 36 seconds.
 
 ### Measured limits
 
