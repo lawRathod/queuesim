@@ -3,7 +3,11 @@
 /dist/
 *.test
 *.out
-coverage.*
+# Coverage output; `coverage.*` would also hide coverage.go.
+coverage.html
+coverage.json
+coverage.txt
+*.coverprofile
 .DS_Store
 .idea/
 .vscode/
