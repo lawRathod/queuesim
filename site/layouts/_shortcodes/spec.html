@@ -1,0 +1,15 @@
+{{- /*
+  spec includes a spec file from the repository, so the site shows the same
+  file CI runs. Usage: {{< spec "examples/web-tier" >}} or
+  {{< spec "validation/mm1k" >}}.
+*/ -}}
+{{- $name := .Get 0 -}}
+{{- $res := resources.Get (printf "specs/%s.json" $name) -}}
+{{- if not $res -}}
+  {{- errorf "spec shortcode: no spec file %q (%s)" $name .Position -}}
+{{- end -}}
+{{- $dir := cond (hasPrefix $name "examples/") "examples/specs" "validation/testdata" -}}
+{{- $file := path.Base $name -}}
+{{- $url := printf "https://github.com/lawRathod/queuesim/blob/main/%s/%s.json" $dir $file -}}
+{{ highlight (trim $res.Content "\n") "json" "" }}
+<p class="hx:text-sm hx:mt-1 hx:opacity-70"><a href="{{ $url }}"><code>{{ $dir }}/{{ $file }}.json</code></a></p>
