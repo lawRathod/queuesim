@@ -28,18 +28,21 @@ The validation suite uses 0.999 for this reason. It runs 14 cases and 392 compar
 
 `-confidence` sets the requested level for every simulated interval. The default is 0.95; passing 0 also selects 0.95. The value must be strictly between 0 and 1. For example, `-confidence 1` makes the simulator refuse with `simulate: Confidence must be in (0,1), got 1`, and the report lists the simulator under `not run`.
 
-The implementation does not build a t interval for every level. It uses a small t table with 95% and 99% columns: levels at or below 99% use the 95% column, and levels above 99% use the normal critical value. In practice, 0.90, 0.95, 0.98 and 0.99 all gave the same half-width on the same five-replication run, while 0.9901 was narrower and 0.999 was wider:
+Each interval is \(\bar{x} \pm t_{n-1,\,1-\alpha/2}\, s/\sqrt{n}\) over \(n\) replications, with the exact Student t critical value for the requested level. Higher levels widen the interval by the ratio of t values. Five replications of `mm1k.json` show it:
 
-| `-confidence` | Response-time half-width |
-|---|---|
-| 0.95 | 121.237 |
-| 0.99 | 121.237 |
-| 0.9901 | 112.647 |
-| 0.999 | 143.708 |
+```sh
+queuesim analyze examples/specs/mm1k.json -backends simulate -reps 5 -horizon 200000 -confidence 0.99
+```
 
-The lesson is to check the interval you get rather than assuming that a higher level is always wider. Values at or below 99% use the 95% column. Above 99% the normal level is used, and the result can be narrower than at 0.99 because the normal critical value can be smaller than the 99% t value.
+| `-confidence` | Response-time half-width (ms) | \(t_{4}\) |
+|---|---|---|
+| 0.95 | 19.1443 | 2.776 |
+| 0.99 | 31.7464 | 4.604 |
+| 0.999 | 59.3701 | 8.610 |
 
-Raising the level to 0.999 reduces false flags when the interval genuinely widens, but it also reduces the power to detect a real disagreement. It does not make a biased simulator correct; a wider interval can contain an exact value that a short run missed badly. The validation suite uses 0.999, which takes the normal critical value, because it makes many exact-against-simulation comparisons.
+With few replications the t value grows fast at high levels, so at 0.999 add replications rather than accept a very wide interval.
+
+Raising the level to 0.999 reduces false flags when the interval genuinely widens, but it also reduces the power to detect a real disagreement. It does not make a biased simulator correct; a wider interval can contain an exact value that a short run missed badly. The validation suite uses 0.999 because it makes many exact-against-simulation comparisons.
 
 ## Length or more replications
 
