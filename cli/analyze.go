@@ -17,19 +17,39 @@ import (
 	"github.com/lawRathod/queuesim/spec/analyze"
 )
 
-func analyzeCmd(args []string) {
+type analyzeOptions struct {
+	set        string
+	only       string
+	seed       int64
+	reps       int
+	confidence float64
+	horizon    float64
+	warmup     float64
+	truncation int
+	maxStates  int
+	tol        float64
+	asJSON     bool
+}
+
+func analyzeFlags(opt *analyzeOptions) *flag.FlagSet {
 	fs := flag.NewFlagSet("analyze", flag.ExitOnError)
-	set := fs.String("set", "", "comma-separated parameter overrides, e.g. rate=0.01,app_servers=3")
-	only := fs.String("backends", "", "comma-separated backends to run (default: all)")
-	seed := fs.Int64("seed", 1, "simulation root seed")
-	reps := fs.Int("reps", 0, "simulation replications (default 30)")
-	confidence := fs.Float64("confidence", 0, "simulation confidence level (default 0.95); raise it when comparing many measures")
-	horizon := fs.Float64("horizon", 0, "simulation horizon in the spec's time unit (default: about 20,000 completions)")
-	warmup := fs.Float64("warmup", 0, "simulation warm-up in the spec's time unit (default: horizon/10)")
-	truncation := fs.Int("truncation", 0, "CTMC cap on tasks at each unbounded open station (default: refuse such specs)")
-	maxStates := fs.Int("max-states", 0, "CTMC state-space cap (default 1,000,000)")
-	tol := fs.Float64("tol", analyze.DefaultTolerance, "relative tolerance for exact comparisons")
-	asJSON := fs.Bool("json", false, "print the report as JSON")
+	fs.StringVar(&opt.set, "set", "", "comma-separated parameter overrides, e.g. rate=0.01,app_servers=3")
+	fs.StringVar(&opt.only, "backends", "", "comma-separated backends to run (default: all)")
+	fs.Int64Var(&opt.seed, "seed", 1, "simulation root seed")
+	fs.IntVar(&opt.reps, "reps", 0, "simulation replications (default 30)")
+	fs.Float64Var(&opt.confidence, "confidence", 0, "simulation confidence level (default 0.95); raise it when comparing many measures")
+	fs.Float64Var(&opt.horizon, "horizon", 0, "simulation horizon in the spec's time unit (default: about 20,000 completions)")
+	fs.Float64Var(&opt.warmup, "warmup", 0, "simulation warm-up in the spec's time unit (default: horizon/10)")
+	fs.IntVar(&opt.truncation, "truncation", 0, "CTMC cap on tasks at each unbounded open station (default: refuse such specs)")
+	fs.IntVar(&opt.maxStates, "max-states", 0, "CTMC state-space cap (default 1,000,000)")
+	fs.Float64Var(&opt.tol, "tol", analyze.DefaultTolerance, "relative tolerance for exact comparisons")
+	fs.BoolVar(&opt.asJSON, "json", false, "print the report as JSON")
+	return fs
+}
+
+func analyzeCmd(args []string) {
+	var opt analyzeOptions
+	fs := analyzeFlags(&opt)
 	path, err := specPath(fs, args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "queuesim analyze:", err)
@@ -41,7 +61,7 @@ func analyzeCmd(args []string) {
 	if err != nil {
 		fatal(err)
 	}
-	overrides, err := parseKnobs(*set)
+	overrides, err := parseKnobs(opt.set)
 	if err != nil {
 		fatal(err)
 	}
@@ -49,16 +69,16 @@ func analyzeCmd(args []string) {
 	if err != nil {
 		fatal(err)
 	}
-	backends, err := pickBackends(*only)
+	backends, err := pickBackends(opt.only)
 	if err != nil {
 		fatal(err)
 	}
 	rep := analyze.Run(r, backends, spec.Options{
-		Seed: *seed, Replications: *reps, Confidence: *confidence, Horizon: *horizon, Warmup: *warmup,
-		Truncation: *truncation, MaxStates: *maxStates,
-	}, *tol)
+		Seed: opt.seed, Replications: opt.reps, Confidence: opt.confidence, Horizon: opt.horizon, Warmup: opt.warmup,
+		Truncation: opt.truncation, MaxStates: opt.maxStates,
+	}, opt.tol)
 
-	if *asJSON {
+	if opt.asJSON {
 		out, err := json.MarshalIndent(reportJSON(r, rep), "", "  ")
 		if err != nil {
 			fatal(err)

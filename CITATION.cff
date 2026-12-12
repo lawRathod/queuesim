@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use queuesim in your research, please cite it as below."
+title: queuesim
+type: software
+authors:
+  - family-names: Rathod
+    given-names: Prateek
+repository-code: "https://github.com/lawRathod/queuesim"
+url: "https://github.com/lawRathod/queuesim"
+license: MIT
+abstract: >-
+  Declarative queueing networks solved with operational bounds,
+  Jackson networks, MVA, a CTMC and simulation, with cross-checks
+  between the answers.
+keywords:
+  - queueing theory
+  - queueing networks
+  - discrete-event simulation
+  - Go

@@ -1,0 +1,11 @@
+{
+  "name": "trust-ps",
+  "time_unit": "ms",
+  "parameters": {"rate": 0.005},
+  "classes": [{"name": "job", "arrival": {"dist": "exp", "rate": "$rate"}}],
+  "stations": [
+    {"name": "q", "servers": 1, "discipline": "ps",
+     "service": {"job": {"dist": "exp", "mean": 100}}}
+  ],
+  "routing": {"job": {"source": {"q": 1}, "q": {"sink": 1}}}
+}

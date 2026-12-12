@@ -1,0 +1,21 @@
+{
+  "name": "trust-routing",
+  "time_unit": "ms",
+  "parameters": {"rate_a": 0.004, "rate_b": 0.002},
+  "classes": [
+    {"name": "a", "arrival": {"dist": "exp", "rate": "$rate_a"}},
+    {"name": "b", "arrival": {"dist": "exp", "rate": "$rate_b"}}
+  ],
+  "stations": [
+    {"name": "s1", "servers": 1, "service": {
+      "a": {"dist": "exp", "mean": 50},
+      "b": {"dist": "exp", "mean": 50}}},
+    {"name": "s2", "servers": 1, "service": {
+      "a": {"dist": "exp", "mean": 50},
+      "b": {"dist": "exp", "mean": 50}}}
+  ],
+  "routing": {
+    "a": {"source": {"s1": 1}, "s1": {"s2": 0.5, "sink": 0.5}, "s2": {"sink": 1}},
+    "b": {"source": {"s1": 1}, "s1": {"s2": 0.8, "sink": 0.2}, "s2": {"sink": 1}}
+  }
+}

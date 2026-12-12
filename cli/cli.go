@@ -79,29 +79,40 @@ knobs are the scenario's keys, e.g. -set arrival_rate=20,pollers_act=1
 `)
 }
 
-func serve(args []string) {
+type serveOptions struct {
+	addr string
+	open bool
+}
+
+func serveFlags(opt *serveOptions) *flag.FlagSet {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	addr := fs.String("addr", "127.0.0.1:8080", "listen address")
-	open := fs.Bool("open", false, "open the dashboard in a browser")
+	fs.StringVar(&opt.addr, "addr", "127.0.0.1:8080", "listen address")
+	fs.BoolVar(&opt.open, "open", false, "open the dashboard in a browser")
+	return fs
+}
+
+func serve(args []string) {
+	var opt serveOptions
+	fs := serveFlags(&opt)
 	fs.Parse(args)
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	handler := webui.New(webui.Options{Version: Version, Logger: logger})
 	srv := &http.Server{
-		Addr:              *addr,
+		Addr:              opt.addr,
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
 
-	url := "http://" + displayAddr(*addr)
+	url := "http://" + displayAddr(opt.addr)
 	fmt.Printf("\n  queuesim %s\n  dashboard  %s\n  scenarios  %s/api/scenarios\n\n  Ctrl-C to stop\n\n",
 		Version, url, url)
-	if *open {
+	if opt.open {
 		openBrowser(url)
 	}
 
-	ln, err := net.Listen("tcp", *addr)
+	ln, err := net.Listen("tcp", opt.addr)
 	if err != nil {
 		fatal(err)
 	}
@@ -146,8 +157,12 @@ func openBrowser(url string) {
 	_ = cmd.Start()
 }
 
+func listFlags() *flag.FlagSet {
+	return flag.NewFlagSet("list", flag.ExitOnError)
+}
+
 func list(args []string) {
-	fs := flag.NewFlagSet("list", flag.ExitOnError)
+	fs := listFlags()
 	fs.Parse(args)
 	group := ""
 	for _, sc := range lab.Catalog() {
@@ -161,16 +176,29 @@ func list(args []string) {
 	fmt.Println()
 }
 
-func run(args []string) {
+type runOptions struct {
+	scenario string
+	seed     int64
+	knobs    string
+	asJSON   bool
+}
+
+func runFlags(opt *runOptions) *flag.FlagSet {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
-	scenario := fs.String("scenario", "", "scenario id (see: queuesim list)")
-	seed := fs.Int64("seed", -1, "RNG seed (default: the scenario's seed)")
-	knobs := fs.String("set", "", "comma-separated knob overrides, e.g. arrival_rate=20,pollers_act=1")
-	asJSON := fs.Bool("json", false, "print the full run as JSON")
+	fs.StringVar(&opt.scenario, "scenario", "", "scenario id (see: queuesim list)")
+	fs.Int64Var(&opt.seed, "seed", -1, "RNG seed (default: the scenario's seed)")
+	fs.StringVar(&opt.knobs, "set", "", "comma-separated knob overrides, e.g. arrival_rate=20,pollers_act=1")
+	fs.BoolVar(&opt.asJSON, "json", false, "print the full run as JSON")
+	return fs
+}
+
+func run(args []string) {
+	var opt runOptions
+	fs := runFlags(&opt)
 	fs.Parse(args)
 
-	res := execute(*scenario, *seed, *knobs)
-	if *asJSON {
+	res := execute(opt.scenario, opt.seed, opt.knobs)
+	if opt.asJSON {
 		out, err := json.MarshalIndent(res, "", "  ")
 		if err != nil {
 			fatal(err)
@@ -181,27 +209,40 @@ func run(args []string) {
 	printSummary(res)
 }
 
-func export(args []string) {
+type exportOptions struct {
+	scenario string
+	seed     int64
+	knobs    string
+	out      string
+}
+
+func exportFlags(opt *exportOptions) *flag.FlagSet {
 	fs := flag.NewFlagSet("export", flag.ExitOnError)
-	scenario := fs.String("scenario", "", "scenario id (see: queuesim list)")
-	seed := fs.Int64("seed", -1, "RNG seed (default: the scenario's seed)")
-	knobs := fs.String("set", "", "comma-separated knob overrides")
-	out := fs.String("o", "", "output file (default: stdout)")
+	fs.StringVar(&opt.scenario, "scenario", "", "scenario id (see: queuesim list)")
+	fs.Int64Var(&opt.seed, "seed", -1, "RNG seed (default: the scenario's seed)")
+	fs.StringVar(&opt.knobs, "set", "", "comma-separated knob overrides")
+	fs.StringVar(&opt.out, "o", "", "output file (default: stdout)")
+	return fs
+}
+
+func export(args []string) {
+	var opt exportOptions
+	fs := exportFlags(&opt)
 	fs.Parse(args)
 
-	res := execute(*scenario, *seed, *knobs)
+	res := execute(opt.scenario, opt.seed, opt.knobs)
 	data, err := json.MarshalIndent(res, "", "  ")
 	if err != nil {
 		fatal(err)
 	}
-	if *out == "" {
+	if opt.out == "" {
 		fmt.Println(string(data))
 		return
 	}
-	if err := os.WriteFile(*out, append(data, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(opt.out, append(data, '\n'), 0o644); err != nil {
 		fatal(err)
 	}
-	fmt.Printf("wrote %s (%d bytes)\n", *out, len(data))
+	fmt.Printf("wrote %s (%d bytes)\n", opt.out, len(data))
 }
 
 func execute(scenario string, seed int64, knobSpec string) *lab.Run {
