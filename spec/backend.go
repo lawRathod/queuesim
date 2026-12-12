@@ -41,9 +41,13 @@ const (
 
 // Measure names.
 const (
-	Utilization  = "utilization"
-	Throughput   = "throughput"
-	QueueLen     = "queue_len" // mean tasks at the station, waiting plus in service
+	Utilization = "utilization"
+	Throughput  = "throughput"
+	QueueLen    = "queue_len" // mean tasks at the station, waiting plus in service
+	// ResponseTime is mean time per visit at a station. Network-wide
+	// (Station ""), it is an open class's end-to-end time from arrival to
+	// exit, or a closed class's time per cycle excluding delay stations
+	// (think time), as in the interactive response time law R = N/X − Z.
 	ResponseTime = "response_time"
 	Blocking     = "blocking"
 )
@@ -59,8 +63,10 @@ type Result struct {
 }
 
 // Measure is one number for a station and class. Station or Class is ""
-// for a network-wide or all-class value. Lo and Hi are the bound interval
-// or confidence interval; both equal Value for an exact result.
+// for a network-wide or all-class value; utilization is always all-class.
+// Lo and Hi are the bound interval or confidence interval, and Hi may be
+// +Inf for a one-sided bound. Value is the exact value, the point estimate,
+// or, for a bound, Lo; compare bounds by Lo and Hi.
 type Measure struct {
 	Station, Class string
 	Name           string
