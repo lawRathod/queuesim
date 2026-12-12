@@ -35,10 +35,10 @@ _on_ the queuesim modeling library. The split is:
   every mechanism transition (load/history/matching/exec) and the
   mechanism-map figure renders from what actually traversed the model.
 
-  Demo: `go run ./examples/models/temporal_metrics`
-  (calm vs activity-failure storm: metrics + schematic note).
-  Capture demo: `go run ./examples/models/mechanism_map`
-  (calm vs storm: derived mechanism map → JSONL/DOT/SVG).
+  Demo: run it in the dashboard (`go run ./cmd/queuesim serve`) or the CLI
+  (`go run ./cmd/queuesim run -scenario calm`, `retry-storm` for the storm).
+  Capture: set `Config.Capture` and aggregate the recorder's events; see the
+  `model/capture` package docs.
 
 - `tasqueue/` — the Tasqueue job queue (queue/broker + worker services);
   mechanism-faithful to the `Tasqueue/` upstream submodule — immediate
@@ -51,8 +51,8 @@ _on_ the queuesim modeling library. The split is:
   records every mechanism transition (load/queue/dispatch/exec) and the
   mechanism-map figure renders from what actually traversed the model.
 
-  Demo: `go run ./examples/models/tasqueue_metrics`
-  (calm vs failure storm: metrics + schematic note).
+  Demo: run it in the dashboard (`go run ./cmd/queuesim serve`) or the CLI
+  (`go run ./cmd/queuesim run -scenario tasq-hello`).
 
 ## Build your own model
 

@@ -40,18 +40,52 @@ Two levels of use:
 Wire raw primitives into a queueing graph by hand:
 
 ```go
-b := model.NewTopologyBuilder(sim)
-q := b.AddQueue("in", 100)                    // buffered queue, capacity 100
-p := b.AddProcessor(model.ProcessorConfig{    // queue → worker → queue box
-    Name:      "svc",
-    ServiceMs: 5,                             // 5 ms service time
-})
-out := b.AddQueue("out", 0)
-b.Feed(q, p)                                  // q drains into p
-b.Connect(p, out, nil)                        // p's completions land in out
-b.SetEnd(60_000)                              // run for 60 s of sim time
-topo, err := b.Build()
-topo.Run()
+package main
+
+import (
+	"fmt"
+
+	"github.com/lawRathod/queuesim/godes/core"
+	"github.com/lawRathod/queuesim/model"
+)
+
+func main() {
+	sim, err := core.NewSimulation(42, core.FIFOPolicy{})
+	if err != nil {
+		panic(err)
+	}
+
+	b := model.NewTopologyBuilder(sim)
+	b.AddQueue("in", 100) // buffered queue, capacity 100
+	b.AddProcessor(model.ProcessorConfig{
+		Name:      "svc",
+		ServiceMs: 5, // 5 ms service time
+	})
+	b.AddQueue("out", 0)
+	in, p, out := b.Queue("in"), b.Processor("svc"), b.Queue("out")
+	b.Feed(in, p)          // in drains into p
+	b.Connect(p, out, nil) // p's completions land in out
+	b.SetEnd(60_000)       // run for 60 s of sim time
+
+	// Ten arrivals, one every 100 ms.
+	for i := 0; i < 10; i++ {
+		id, born := uint64(i), int64(i*100)
+		sim.ScheduleAt(core.SimTime(born), func(*core.Simulation) {
+			in.Add(model.Task{ID: id, Attempt: 1, BornMs: born})
+		})
+	}
+
+	topo, err := b.Build()
+	if err != nil {
+		panic(err)
+	}
+	topo.Run()
+
+	// The pump does not drain a sink queue that feeds nothing, so drain
+	// `out` to read the completions.
+	done, _, _ := out.DrainToTick(sim.Now())
+	fmt.Printf("%d tasks completed\n", len(done))
+}
 ```
 
 This level is fully general: any queueing graph you can wire is a model.
@@ -127,7 +161,7 @@ sections).
 
 Supporting packages (outside `model/`, same library story):
 
-- `core/dists` — 11 deterministic distributions over an injectable `Source`
+- `core/dists` — 13 deterministic distributions over an injectable `Source`
 - `core/process` — coroutine-style process modeling via `iter.Pull`
 - `core/resource` — `Resource`/`Container`/`Store` with `AcquireOrTimeout`
 - `model/faults` — declarative, time-windowed fault injection
@@ -144,8 +178,9 @@ Supporting packages (outside `model/`, same library story):
 Because the `System` derives them from the built graph, every `System`
 carries **zero-config** observability:
 
-- **Monitoring** (`model/monitor`): automatic queue-depth gauges, throughput
-  counters, and percentile histograms per service, plus an extension API —
+- **Monitoring** (`model/monitor`): automatic queue-depth gauges,
+  per-processor backlog/in-flight/utilization gauges, throughput counters,
+  and percentile histograms per service, plus an extension API —
   `sys.Monitor().AddCounter/AddGauge/AddHistogram`. `Run()` returns
   `Result{Metrics, Digest}` where `Digest` is a canonical deterministic
   serialization.
@@ -246,6 +281,7 @@ Fault injection is first-class. Two idioms:
 - [`models/README.md`](../models/README.md) — what a concrete model is and a
   step-by-step "build your own model" guide
 - `models/temporal`, `models/tasqueue` — the two worked example models
-- `examples/models/` — runnable demos (`temporal_metrics`, `tasqueue_metrics`)
+- `cmd/queuesim` — the CLI and dashboard that run the concrete models
+  (`go run ./cmd/queuesim list`)
 - `core/dists`, `core/process`, `core/resource` — supporting modeling
   packages

@@ -42,7 +42,8 @@ that tick as their clock. This is a discrete-*time* simulation riding on a
 discrete-event core:
 
 - `System.Run()` runs the pump to the horizon, then lets remaining events fire
-  (the tail), so counters cover the whole trace.
+  (the tail), so counters cover the whole trace. `Result.SimEndMs` reports the
+  configured horizon; `Result.TailEndMs` reports when the last tail event ran.
 - `System.AddTickHook(fn)` registers a read-only observer that runs after the
   model's own tick. The lab attaches its sampler there.
 - Monitoring is registered automatically; `monitor.Sample()` is a pure read.
@@ -182,4 +183,5 @@ The important gates:
 A run's wall time is roughly proportional to `SimEndMs × events-per-tick`.
 Typical scenarios take 10–200 ms; a 30 s sim with 30 arrivals/s takes about
 2 s. The 200 ms slow path is the outage scenario's retry storm, not a leak.
-Traces are 100–150 KB uncompressed and roughly 15 KB gzipped.
+Traces are roughly 0.5–0.6 MB uncompressed and 7–26 KB gzipped (measured
+with `queuesim export` across the catalog).

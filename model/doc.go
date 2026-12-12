@@ -26,7 +26,7 @@
 // single-shot Run. The pattern is: define Service values with ports →
 // System.AddService/Connect → Build → Run → read the Result.Metrics and
 // WriteDot schematic. Concrete walkthroughs live in the models/ directory
-// (models/temporal, models/tasqueue) and in examples/models.
+// (models/temporal, models/tasqueue).
 //
 // Honest-scope note: WriteDot renders REGISTERED builder primitives only.
 // A model whose real dynamics are runtime-mediated (constructed directly on
@@ -42,11 +42,12 @@
 //
 // Because the System derives them from the BUILT service graph (never a
 // hand-maintained list), every System automatically carries zero-config
-// monitoring (model/monitor: queue-depth gauges, throughput counters,
-// latency percentile histograms; extend via AddCounter/AddGauge/
-// AddHistogram) and a free DOT schematic (System.WriteDot renders the real
-// service graph — the registered ports/queues/processors/workers and
-// cross-service edges actually wired through them; no dummy registrations).
+// monitoring (model/monitor: queue-depth and processor backlog/in-flight/
+// utilization gauges, throughput counters, latency percentile histograms;
+// extend via AddCounter/AddGauge/AddHistogram) and a free DOT schematic
+// (System.WriteDot renders the real service graph — the registered
+// ports/queues/processors/workers and cross-service edges actually wired
+// through them; no dummy registrations).
 // Generated DOT is a structural-debug view of REGISTERED builder
 // primitives: for runtime-mediated models it renders only empty service
 // shells, which is exactly why the honest-schematics discipline derives the

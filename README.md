@@ -139,8 +139,10 @@ determinism contract, and how to add a scenario, and
 | `GET` | `/healthz` | liveness |
 
 `POST /api/runs` is intentionally synchronous and self-contained; traces are
-small (100–150 KB) and runs take tens to hundreds of milliseconds. Two
-simulations may run concurrently; a third request gets `429`.
+roughly 0.5–0.6 MB uncompressed and 7–26 KB gzipped (measured with
+`queuesim export` across the catalog), and runs take tens to hundreds of
+milliseconds. Two simulations may run concurrently; a third request gets
+`429`.
 
 ## Status and limits
 
