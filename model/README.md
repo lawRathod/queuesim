@@ -8,7 +8,9 @@ those primitives into runnable, observable models.
 This is the *library*, not a model of any particular system. Concrete models
 built on it live in [`models/`](../models/README.md): `models/temporal` and
 `models/tasqueue` are the worked examples, mechanism-faithful to their real
-upstream systems.
+upstream systems. For small, runnable queueing models with analytic checks,
+start with [`examples/`](../examples/) and the
+[cookbook](../docs/modeling.md).
 
 > **Provenance.** This document came from the GoDES project this repository
 > was extracted from. The engine itself is vendored under
@@ -278,6 +280,12 @@ Fault injection is first-class. Two idioms:
 ## See also
 
 - `doc.go` — the package documentation (concise version of this file)
+- [`docs/modeling.md`](../docs/modeling.md): a runnable cookbook covering
+  arrivals, service distributions, routing, metrics, warm-up, replications,
+  export, and validation
+- [`examples/`](../examples/): M/M/1, M/M/c, Jackson tandem, and
+  machine-repair programs that print closed-form checks beside their confidence
+  intervals
 - [`models/README.md`](../models/README.md) — what a concrete model is and a
   step-by-step "build your own model" guide
 - `models/temporal`, `models/tasqueue` — the two worked example models

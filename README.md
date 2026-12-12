@@ -109,9 +109,10 @@ so attaching the visualization hook does not move the trace.
 ## How it is built
 
 ```
-cmd/queuesim        CLI: serve, list, run, export
+cmd/queuesim        CLI entry point
+cli/                CLI: serve, list, run, export
+lab/                public scenario registry, run orchestration, JSON traces
 internal/webui      HTTP API + embedded frontend (vanilla JS, no build step)
-internal/lab        scenario catalog, run orchestration, JSON traces
 model/              modeling library: TaskQueue, Processor, Worker, Network, System
 models/temporal     Temporal matching/history model
 models/tasqueue     Tasqueue queue/worker model
@@ -119,7 +120,7 @@ godes/              deterministic simulation engine (vendored GoDES fork)
 ```
 
 The engine runs a discrete-event core; the models drive it with a 1 ms pump
-tick. `internal/lab` runs a scenario, samples the live state every few ticks,
+tick. `lab` runs a scenario, samples the live state every few ticks,
 derives per-second rates, and returns one JSON document containing the trace,
 summary metrics, observations, percentiles, annotations, and digest. The server keeps no
 state: every response is the artifact.
@@ -127,6 +128,28 @@ state: every response is the artifact.
 See [docs/architecture.md](docs/architecture.md) for the data flow,
 determinism contract, and how to add a scenario, and
 [docs/models.md](docs/models.md) for the mechanics each model reproduces.
+For a runnable modeling cookbook, see [docs/modeling.md](docs/modeling.md) and
+the four programs in [examples/](examples/).
+
+## Bring your own model
+
+A model is a `lab.Scenario`: metadata, knobs, charts, and a `Run` function
+that builds the topology and returns a `lab.Run`. Register it before starting
+the standard CLI, and the same `list`, `run`, `export`, and `serve` commands
+work:
+
+```go
+func main() {
+    lab.Register(myScenario)
+    cli.Main()
+}
+```
+
+[examples/custom-scenario](examples/custom-scenario/README.md) is the complete
+worked example: an M/M/c queue with retries, its knobs and charts, and a
+deterministic digest. [docs/modeling.md](docs/modeling.md) is the cookbook for
+the model-building side, with [examples/](examples/) covering M/M/1, M/M/c,
+a Jackson tandem, and machine repair.
 
 ## API
 
