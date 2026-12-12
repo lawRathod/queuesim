@@ -51,25 +51,22 @@ type HistoryShard struct {
 	lastWriteMs int64
 
 	// persistBucket is the S4 persistence rate limiter shared by every shard
-	// of a runtime (ADR-106 WP4). nil = off (the neutrality default — the
-	// persistScaled path is untouched and byte-identical).
+	// of a runtime. nil = off (the neutrality default — the persistScaled
+	// path is untouched and byte-identical).
 	persistBucket *PersistenceBucket
 }
 
-// PersistenceBucket is the S4 persistence rate limiter (ADR-106 WP4): a
-// token bucket on the persistence-write dispatch path, mirroring the real
-// server's per-service persistence limiter — the golang x/time/rate bucket
-// (temporal/common/quotas/rate_limiter_impl.go:27, built from the dynamic
-// rate/burst at temporal/common/quotas/dynamic.go:74-95). It is a pure
-// deterministic function of sim time: lazy refill at admit time, zero RNG
-// draws, zero wall-clock — bit-exact under a fixed seed.
+// PersistenceBucket is the S4 persistence rate limiter: a token bucket on the
+// persistence-write dispatch path, mirroring the real server's per-service
+// limiter — a golang x/time/rate bucket (temporal/common/quotas/
+// rate_limiter_impl.go:27). It is a pure deterministic function of sim time:
+// lazy refill at admit time, zero RNG draws, zero wall-clock.
 //
 // A write within the burst capacity is admitted immediately; once the burst
 // is exhausted each write waits for its token (one per 1000/qps ms). The
-// effective burst (QPS × PersistenceQPSBurstRatio) is derived HERE in code
-// (ADR-106 decision 3, CODE-not-comment) — see NewPersistenceBucket.
-// qps <= 0 = off: the bucket is inert and admits nothing (the neutrality
-// default; the shard never consults it).
+// effective burst (QPS × PersistenceQPSBurstRatio) is derived in code — see
+// NewPersistenceBucket. qps <= 0 = off: the bucket is inert and admits
+// nothing (the neutrality default; the shard never consults it).
 type PersistenceBucket struct {
 	qps    float64 // token refill rate, tokens/s (the write ceiling); <= 0 = off
 	burst  float64 // bucket capacity, tokens = int(qps × ratio), min 1

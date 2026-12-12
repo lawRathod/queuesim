@@ -245,7 +245,7 @@ func (b *TopologyBuilder) ExportIn(name string) *TopologyBuilder {
 // AddChild composes a child builder under the parent with the given name.
 // Panics on empty/duplicate name, nil child, self-edge, mismatched
 // simulation, or child already parented. Determinism: children are stored
-// in sorted name order for pump and DOT. Reference ADR-086 AD-5, AD-8.
+// in sorted name order for pump and DOT.
 func (b *TopologyBuilder) AddChild(name string, child *TopologyBuilder) *TopologyBuilder {
 	b.checkSim()
 	if name == "" {
@@ -286,7 +286,7 @@ func (b *TopologyBuilder) isWorkerQueue(name string) bool {
 // sibling in-port), optionally through a Network (nil = direct).
 // Panics on unknown child/port, nil destination, duplicate edge, or self-edge
 // (dst is the same queue as the source out-port). Determinism: edges are
-// drained in sorted child/port order. Reference ADR-086 AD-2, AD-5.
+// drained in sorted child/port order.
 func (b *TopologyBuilder) ConnectFromChildPort(childName, portName string, dst *TaskQueue, net *Network) *TopologyBuilder {
 	b.checkSim()
 	if dst == nil {
@@ -315,8 +315,7 @@ func (b *TopologyBuilder) ConnectFromChildPort(childName, portName string, dst *
 
 // FeedChildPort wires a parent queue to a child's in-port.
 // Panics on unknown child/port, nil source, duplicate edge, self-edge, or
-// if src is already a feed source or worker queue (would cause double-drain,
-// AD-3). Reference ADR-086 AD-2, AD-5.
+// if src is already a feed source or worker queue (would cause double-drain).
 func (b *TopologyBuilder) FeedChildPort(src *TaskQueue, childName, portName string) *TopologyBuilder {
 	b.checkSim()
 	if src == nil {
@@ -392,10 +391,8 @@ func (b *TopologyBuilder) SetEnd(ms int64) *TopologyBuilder {
 
 // AddHook registers a per-level custom tick invoked at pump pos 2.5
 // (after parent queues/processors, before child recursion). Hooks run in
-// registration order, single-goroutine, no RNG draws beyond the hook's
-// own substreams. Used by v2 to drive Matcher/TimerWheel via the
-// composable pump (retires the hand-wired pump). 2.5 is reserved for
-// Matcher leaf drain per ADR-091.
+// registration order, single-goroutine, with no RNG draws beyond the hook's
+// own substreams. Position 2.5 is reserved for Matcher leaf drain.
 func (b *TopologyBuilder) AddHook(fn func(core.SimTime)) *TopologyBuilder {
 	return b.AddHookAt(2.5, fn)
 }
@@ -413,14 +410,14 @@ func (b *TopologyBuilder) AddHookAt(pos float64, fn func(core.SimTime)) *Topolog
 	return b
 }
 
-// AddHookWithPos is an alias for AddHookAt (ADR-091 frozen signature).
+// AddHookWithPos is an alias for AddHookAt.
 func (b *TopologyBuilder) AddHookWithPos(pos float64, fn func(core.SimTime)) *TopologyBuilder {
 	return b.AddHookAt(pos, fn)
 }
 
 // SubstreamPrefix returns the hierarchical prefix for this builder's
 // RNG substreams ("" for root, "matching" for child, "a.b" for grandchild).
-// Constructor-only; used for path-prefixed substream isolation (ADR-089/091).
+// Constructor-only; used for path-prefixed substream isolation.
 func (b *TopologyBuilder) SubstreamPrefix() string { return b.path }
 
 // WithVector attaches a fault DecisionVector to the topology.
@@ -600,14 +597,11 @@ func (t *Topology) pump(end int64) {
 	})
 }
 
-// pumpNode is the recursive per-level drain implementing ADR-086 AD-1.
-// Order per level (AD-1 invariant): (1) injectors/vector per level during
-// recursion, (2) parent queues, (3) parent processors, (4) child recursion
-// (each child: in-port drains → internal pass → out-port transmits),
-// (5) boundary-network drain (implemented as the next tick's network drain
-// at the start of pumpNode, giving exactly one-tick boundary latency),
-// (6) worker park, (7) reschedule. One-tick cross-boundary vs same-tick
-// intra-topology (queue→processor) asymmetry is documented in ADR-086.
+// pumpNode is the recursive per-level drain. Order per level: injectors and
+// vector, parent queues, parent processors, child recursion (each child:
+// in-port drains → internal pass → out-port transmits), boundary-network
+// drain (the next tick's drain, giving one-tick boundary latency), worker
+// park, reschedule.
 func (t *Topology) pumpNode(now core.SimTime, end int64) {
 	t.applyVectorAt(now.Int64())
 	for _, inj := range t.injectors {

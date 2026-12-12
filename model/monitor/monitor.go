@@ -201,7 +201,7 @@ type GaugeSummary struct {
 // See CounterSummary.LabelSet. P999Ms is 0 unless Count >= P999MinCount (the
 // gate in Histogram.P999Ms); StdDevMs is the integer population standard
 // deviation. Neither is rendered by Metrics.String() — that serialization is
-// frozen (ADR-115).
+// frozen.
 type HistogramSummary struct {
 	Name     string
 	LabelSet string
@@ -263,7 +263,7 @@ func (ms Metrics) Histogram(name string) (HistogramSummary, bool) {
 // String returns a stable, sorted, deterministic serialization of Metrics.
 // An unlabeled metric renders byte-identically to the pre-label format (bare
 // name); a labeled metric renders name{k=v,k2=v2}. This serialization is the
-// determinism evidence seam and is FROZEN (ADR-115) — the tail fields
+// determinism evidence seam and is FROZEN — the tail fields
 // P999Ms/StdDevMs are deliberately not rendered here.
 func (ms Metrics) String() string {
 	var sb strings.Builder

@@ -6,10 +6,8 @@ import (
 )
 
 // deadlineContext is a context.Context whose Err() reports whether the
-// configured sim-time deadline has been crossed. The standard
-// context.WithDeadline uses wall time, which doesn't match SimClock's
-// "sim time as wall time" encoding. This custom context is the
-// sim-time deadline check (ADR-042).
+// configured sim-time deadline has been crossed. Unlike context.WithDeadline
+// it follows SimClock's "sim time as wall time" encoding.
 //
 // Err() returns DeadlineExceeded iff the Clock has advanced past the
 // configured Deadline. Done() returns nil because the deadline is

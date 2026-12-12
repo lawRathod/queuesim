@@ -144,16 +144,14 @@ func BuildSystem(cfg Config) *model.System {
 // adopts it via WithSim and remains the sole driver. Deterministic for a
 // fixed cfg (fixed seed → identical trace).
 func build(cfg Config) (*model.System, *runtime, error) {
-	// ADR-122: the global run seed (DSTSEED) overrides the config seed, resolved
-	// before the runtime is built so every seed this leg touches comes from the
-	// one number. Resolution happens here rather than in NewSystem because this
-	// leg creates the sim itself and adopts it via WithSim.
+	// The global run seed (DSTSEED) overrides cfg.Seed; resolve it before the
+	// runtime is built so every seed this leg uses comes from one number.
 	cfg.Seed = seed.Resolve(cfg.Seed)
 	rt, err := newRuntime(cfg)
 	if err != nil {
 		return nil, nil, err
 	}
-	sim, err := core.NewSimulation(cfg.Seed, core.FIFOPolicy{}) //nolint:forbidigo // models/tasqueue owns the bind; the System adopts the sim (ADR-093)
+	sim, err := core.NewSimulation(cfg.Seed, core.FIFOPolicy{}) //nolint:forbidigo // models/tasqueue owns the bind; the System adopts the sim
 	if err != nil {
 		return nil, nil, fmt.Errorf("models/tasqueue: NewSimulation: %w", err)
 	}

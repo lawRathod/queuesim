@@ -1,5 +1,5 @@
 // Package temporal models Temporal's task-queue machinery (matching,
-// history) as Services built on the queuesim modeling library (originally ADR-093). The
+// history) as Services built on the queuesim modeling library. The
 // model is mechanism-faithful to the real Temporal server: every modeled
 // mechanism carries one of four traceability labels — Pinned (a direct
 // `temporal/` submodule file:line source; component ↔ file:line map in
@@ -21,11 +21,11 @@
 // latency is folded into the startWorkflow atMs as NetworkMs), so the
 // workload source (burst/arrival/surge, load.go) is a runtime scheduling
 // behavior, not a Service. The services deliberately share one Go package
-// and one runtime mediator: the real Temporal services share internals too
-// (ADR-093 pragmatism), and the matching↔history runtime data loop
-// (matching reject/drop → history transfer/reschedule → matching re-add) is
-// driven by that mediator. The System owns the core.Simulation and the free
-// monitor; models/temporal owns only model logic.
+// and one runtime mediator: the real Temporal services share internals too,
+// and the matching↔history runtime data loop (matching reject/drop → history
+// transfer/reschedule → matching re-add) is driven by that mediator. The
+// System owns the core.Simulation and the free monitor; models/temporal owns
+// only model logic.
 //
 // # Schematic honesty
 //
@@ -42,8 +42,8 @@
 // Graph.WriteDOT render the mechanism map from what actually traversed the
 // model — never hand-drawn from a component table. The recorded component
 // names are this model's own (load/history/matching/exec/terminal), keyed
-// to the mechanism surface below and the ADR-078 component ↔ file:line map
-// for the real-server pin.
+// to the mechanism surface below and the component ↔ file:line table in
+// contract_test.go.
 //
 // # Mechanism surface
 //

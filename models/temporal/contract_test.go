@@ -15,7 +15,7 @@ func matcherQueue(sim *core.Simulation, name string) *matcher.MatchQueue {
 }
 
 // Mechanism-contract tests: the model's constants and behaviors must match
-// the REAL Temporal server, which is the source of truth (ADR-078). Each
+// the REAL Temporal server, which is the source of truth. Each
 // pin carries the submodule file:line reference; the numbers are read from
 // ../temporal (the `go.temporal.io/server` submodule at the repo root).
 //

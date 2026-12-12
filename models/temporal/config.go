@@ -241,12 +241,10 @@ type Config struct {
 	// Default 0 (neutral — no caller threads this yet; opt-in per task).
 	StickyS2STimeoutMs int64
 
-	// Performance seams — Phase 1 (four grounded performance seams, ADR-106;
-	// plan 2026-09-07-four-grounded-performance-seams-phase1.md). WP0 adds
-	// the seven zero-default fields below + validation ONLY; seam behavior
-	// lands in WP1-WP4, each gated on its field != 0 (0 = off = today's
-	// exact behavior — the neutrality contract, proven in seams_test.go).
-	// Server defaults pinned to the temporal submodule at ffddf6fdc.
+	// Performance seams: the seven fields below are zero by default and each
+	// is gated on its field != 0 (0 = off = today's exact behavior — the
+	// neutrality contract, proven in seams_test.go). Server defaults are
+	// pinned to the temporal submodule at ffddf6fdc.
 
 	// ForwarderMaxOutstandingPolls caps the child→root forwarder's inflight
 	// POLLS (S1 — server default 1, matching.forwarderMaxOutstandingPolls,
@@ -263,9 +261,8 @@ type Config struct {
 	// AppendThreshold is the matching task-writer append-channel cap (S2 —
 	// server default 250, matching.outstandingTaskAppendsThreshold,
 	// common/dynamicconfig/constants.go:1161). 0 = off (no reject-at-cap:
-	// today's unbounded persistence-backed matching). WP2 rejects at cap
-	// with escalation-backoff re-add; the model leg stays partial per
-	// ADR-103 (bubble-first).
+	// today's unbounded persistence-backed matching). At cap the add is
+	// rejected with escalation-backoff re-add.
 	AppendThreshold int
 	// PollerScaleWaitMs is the poller-scaling WAIT gate (S3 — server default
 	// 1s, matching.pollerScalingWaitTime,
@@ -292,12 +289,10 @@ type Config struct {
 	// PersistenceQPSBurstRatio is the persistence token-bucket burst ratio
 	// (S4 — server default 1.0, system.persistenceQPSBurstRatio,
 	// common/dynamicconfig/constants.go:251). Ratio 0 = no burst credit: every
-	// write is paced at QPS when the max-QPS ceiling is on (the server's
-	// burst-0 limiter behavior — PersistenceMaxQPS is the master switch: a
-	// ratio only shapes a live ceiling). The effective burst
-	// (QPS × ratio) is pinned from CODE behavior in WP4, not from a comment
-	// (CODE-not-comment, ADR-106:3). Must be >= 0 (validation); negative,
-	// NaN, and Inf rejected.
+	// write is paced at QPS when the max-QPS ceiling is on (PersistenceMaxQPS
+	// is the master switch: a ratio only shapes a live ceiling). The effective
+	// burst (QPS × ratio) is derived in code, never from a comment. Must be
+	// >= 0 (validation); negative, NaN, and Inf rejected.
 	PersistenceQPSBurstRatio float64
 
 	PumpMs   int64 // topology pump cadence (default 1)
@@ -310,13 +305,10 @@ type Config struct {
 
 	// LabeledMetrics turns ON the OPT-IN labeled/attributed metric surfaces
 	// (per history shard, per matching queue). FALSE by default: registers
-	// NOTHING new, so the six pinned determinism digests are unmoved; the
-	// labeled registration path is the one to use for attribution figures.
-	// TRUE additionally registers the load-vocabulary surfaces (model/monitor
-	// LoadName/load vocabulary) — pure reads, zero RNG draws, zero mutation,
-	// so the simulation trace stays bit-identical (labeled_neutrality_test.go
-	// proves the labeled-on run's unlabeled-equivalent projection equals the
-	// flag-off digest on an RNG-drawing storm). ADR-115.
+	// nothing new, so the pinned determinism digests are unmoved. The surfaces
+	// are pure reads (zero RNG draws, zero mutation), so the trace stays
+	// bit-identical; labeled_neutrality_test.go proves it on an RNG-drawing
+	// storm.
 	LabeledMetrics bool
 
 	// Capture turns ON the runtime mechanism recorder (model/capture).
@@ -330,27 +322,19 @@ type Config struct {
 
 	Vector *model.DecisionVector // active decision vector; nil = none
 
-	// FaultSchedule is the active shared fault schedule (ADR-100): when
-	// non-nil, applyVector queries it each pump tick (State(seed, nowMs))
-	// and the returned faults feed the SAME faults.Target dispatcher as the
-	// vector path — the schedule's per-kind windows reproduce today's
-	// vector semantics BY CONSTRUCTION (max-rate for the drop kinds,
-	// last-wins for the scalar kinds, direct apply for
-	// persistence_stall/poll_jitter/s2c_shorten). nil = none: exactly
-	// today's cfg.Vector behavior, byte-identical. cfg.Vector and
-	// FaultSchedule are MUTUALLY EXCLUSIVE (both set → validation error,
-	// fail-fast and deterministic). The schedule is also the SOLE
-	// activity-failure source when set — the config-window fallback
-	// (FaultStartMs/FaultEndMs) does NOT apply under a schedule.
+	// FaultSchedule is the active shared fault schedule: when non-nil,
+	// applyVector queries it each pump tick and the returned faults feed the
+	// same faults.Target dispatcher as the vector path. nil = none: today's
+	// cfg.Vector behavior, byte-identical. Vector and FaultSchedule are
+	// mutually exclusive (both set → validation error). When set, the schedule
+	// is the sole activity-failure source — the config window does not apply.
 	FaultSchedule faultsched.Source
 
-	// ScheduleDecisionLog is the OPTIONAL observational per-query
-	// fault-schedule decision recorder (ADR-112). When non-nil,
-	// applySchedule records every State decision (the raw nowMs + the
-	// active set) into it. nil (the default) = off. It is purely
-	// observational: it never feeds a decision, draws no RNG, and is
-	// excluded from Result.Digest — so setting it leaves the trace and
-	// digest byte-identical (the WP5x neutrality gate). Off by default.
+	// ScheduleDecisionLog is the OPTIONAL observational fault-schedule
+	// decision recorder: when non-nil, applySchedule records every State
+	// decision (the raw nowMs + the active set). nil = off. It never feeds a
+	// decision, draws no RNG, and is excluded from Result.Digest, so setting
+	// it leaves the trace and digest byte-identical.
 	ScheduleDecisionLog *faultsched.Coverage
 }
 
@@ -395,9 +379,8 @@ func DefaultConfig() Config {
 
 // substream returns the deterministic RNG substream for a model feature.
 // The path keeps the historical "model.temporal.temporal." namespace
-// (intentional binder isolation, ADR-091); the key is constructor-fixed —
-// late mutation would silently change the draw sequence and break
-// determinism.
+// (intentional binder isolation); the key is constructor-fixed — late
+// mutation would silently change the draw sequence and break determinism.
 func substream(sim *core.Simulation, name string) core.RNG {
 	return sim.Substream("model.temporal.temporal." + name)
 }

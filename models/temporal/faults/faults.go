@@ -1,5 +1,5 @@
 // Package faults implements the temporal model's decision-vector fault
-// application (ADR-078) as a self-contained subpackage. Each fault kind
+// application as a self-contained subpackage. Each fault kind
 // maps to a real chokepoint on the model's runtime, and the application
 // logic for each kind lives in its own file here, operating ONLY through
 // the Target interface — this package never touches the model's unexported
@@ -36,7 +36,7 @@ package faults
 
 import "github.com/lawRathod/queuesim/model"
 
-// Apply applies decision-vector knobs at the pump (ADR-078). This function
+// Apply applies decision-vector knobs at the pump. This function
 // is the switch + per-kind accumulation only — each kind's application
 // lives in its own file (file map above). The temporal model's runtime
 // calls this once per pump tick with itself as the Target and a Spec

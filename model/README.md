@@ -11,9 +11,8 @@ built on it live in [`models/`](../models/README.md): `models/temporal` and
 upstream systems.
 
 > **Provenance.** This document came from the GoDES project this repository
-> was extracted from. References to ADRs and internal tracks are kept because
-> they record why the semantics are what they are. The engine itself is
-> vendored under [`godes/`](../godes/README.md).
+> was extracted from. The engine itself is vendored under
+> [`godes/`](../godes/README.md).
 
 Two mental models matter before you write anything:
 
@@ -121,7 +120,7 @@ sections).
 | `TaskQueue` | `taskqueue.go` | Buffered queue. Capacity/drop, `MaxWaitMs` residency expiry, `SetDelay`, per-name RNG substream, sync-match to parked workers |
 | `Processor` | `processor.go` | "queue → worker → queue" stage: input buffer, in-flight budget, fixed or exponential service time, output edges (each optionally through a `Network`) |
 | `Network` | `network.go` | Lossy/delayed link: `DelayMs` + `JitterMs`, `DropRate` (draws from a deterministic `LinkSrc`) |
-| `Poller` | `poller.go` | Self-rescheduling automaton consumer (ADR-068): polls every `PollIntervalMs`, tracks in-flight, `SetEndMs`/`Revive` for dynamic scaling |
+| `Poller` | `poller.go` | Self-rescheduling automaton consumer: polls every `PollIntervalMs`, tracks in-flight, `SetEndMs`/`Revive` for dynamic scaling |
 | `Worker` | `worker.go` | Fleet of long-polling workers pulling from a `TaskQueue`; sync-match rendezvous or backlog dispatch, per-execution service time, re-park |
 | `RetryController` | `retry.go` | Stateless retry-policy math: `BackoffMs(attempt)` / `CanRetry(attempt)`; no RNG, no state |
 | `TopologyBuilder` | `topology.go` | Wire primitives into graphs: `AddQueue/AddProcessor/AddNetwork/AddWorker`, `Feed`, `Connect`, `ExportIn/Out`, `AddChild`, `SetPump`, `SetEnd`, `AddHook`/`AddHookAt`, `Inject`, `WithVector` |
@@ -208,7 +207,7 @@ Fault injection is first-class. Two idioms:
 
 1. **Declarative windows** — `model/faults`: attach an `Injector` to a
    `Target` (e.g. `NewQueueTarget(q)`) with time-windowed `Injection`s.
-2. **Decision vectors** — `model/vector.go` (ADR-069): a
+2. **Decision vectors** — `model/vector.go`: a
    `DecisionVector` names a fault kind (`KindAddDrop`, `KindActivityFailure`,
    ...) with a rate and window, for grid search. `ExpandGrid(axes)`
    enumerates a cartesian search space; `RegimeFromStatus` classifies a run

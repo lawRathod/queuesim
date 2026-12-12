@@ -21,17 +21,10 @@ func historyService(rt *runtime) model.Service {
 		Kind:  "temporal.history",
 		Label: "shards, sticky, transfer/timer, retry",
 		Build: func(b *model.TopologyBuilder) error {
-			// S4 persistence rate limiter (ADR-106 WP4): the real history
-			// service builds ONE per-service persistence limiter, constructed
-			// only when history.persistenceMaxQPS > 0
-			// (temporal/common/persistence/client/fx.go:117-138; wired from
-			// service/history/fx.go:293). NewPersistenceBucket is the model's
-			// rate-limiter CONSTRUCTION call site: it derives the burst
-			// (maxQPS × PersistenceQPSBurstRatio) in CODE — the ADR-106:3
-			// CODE-not-comment pin (ratio default 1.0,
-			// common/dynamicconfig/constants.go:251). The bucket is SHARED by
-			// every shard: the server's ceiling is service-wide, not
-			// per-shard.
+			// S4 persistence rate limiter: the real history service builds ONE
+			// per-service persistence limiter, shared by every shard (the server's
+			// ceiling is service-wide, not per-shard); NewPersistenceBucket
+			// derives the burst in code.
 			var pLim *history.PersistenceBucket
 			if rt.cfg.PersistenceMaxQPS > 0 {
 				pLim = history.NewPersistenceBucket(rt.cfg.PersistenceMaxQPS, rt.cfg.PersistenceQPSBurstRatio)

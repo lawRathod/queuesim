@@ -1,29 +1,21 @@
 package temporal
 
-// S4 — Persistence QPS rate limiter (ADR-106, plan
-// 2026-09-07-four-grounded-performance-seams-phase1.md, WP4).
+// S4 — Persistence QPS rate limiter: PersistenceMaxQPS and
+// PersistenceQPSBurstRatio feed a token bucket on the persistence-write
+// dispatch path (HistoryShard.persistScaled, the model's single
+// persistence-touching choke point).
 //
-// WP4 wires the two WP0 fields (PersistenceMaxQPS, PersistenceQPSBurstRatio)
-// into a token bucket on the persistence-write dispatch path
-// (HistoryShard.persistScaled — the model's single persistence-touching
-// choke point, reached by startWorkflow/runWF/runAct/complete in history.go).
+// Grounding (temporal submodule @ ffddf6fdc): the real history service builds
+// ONE per-service persistence rate limiter — a golang x/time/rate token
+// bucket (common/quotas/rate_limiter_impl.go:27) with burst = int(rate ×
+// ratio) (common/quotas/dynamic.go:74-95), constructed only when
+// PersistenceMaxQPS() > 0 (common/persistence/client/fx.go:117-138). The model
+// mirrors that construction and the burst math in
+// components/history.NewPersistenceBucket.
 //
-// Grounding (temporal submodule @ ffddf6fdc): the real history service
-// builds ONE per-service persistence rate limiter — the golang
-// x/time/rate token bucket (common/quotas/rate_limiter_impl.go:27), burst =
-// int(rate × ratio) (common/quotas/dynamic.go:74-95, min-1 rule at :88-91),
-// constructed only when PersistenceMaxQPS() > 0
-// (common/persistence/client/fx.go:117-138), with the burst ratio wired at
-// service/history/fx.go:293 and its 1.0 default at
-// common/dynamicconfig/constants.go:251-254. The model mirrors that
-// construction site in history.go and mirrors the burst math in
-// components/history.NewPersistenceBucket — burst is derived from the ratio
-// in CODE (ADR-106 decision 3, CODE-not-comment), never from a comment.
-//
-// Determinism: the bucket is pure deterministic float math on SimTime —
-// zero RNG draws, zero wall-clock, bit-exact under a fixed seed (see
-// TestS4DeterminismRepeats). Zero config (maxQPS = 0) = off = unbounded =
-// today's behavior byte-identical (TestS4ZeroOff + TestS4NeutralityDigest).
+// Determinism: pure float math on SimTime — zero RNG draws, zero wall-clock,
+// bit-exact under a fixed seed. Zero config (maxQPS = 0) = off = unbounded =
+// today's behavior byte-identical.
 
 import (
 	"crypto/sha256"
@@ -141,15 +133,12 @@ func TestS4TokenBucketShape(t *testing.T) {
 	}
 }
 
-// TestS4BurstRatioCodePin is the CODE-not-comment burst-ratio pin
-// (ADR-106 decision 3): the effective burst observed from behavior equals
-// QPS × PersistenceQPSBurstRatio, with the ratio's server default 1.0 giving
-// burst == QPS. The burst is derived in code at the rate-limiter construction
-// call site (history.go historyService Build →
-// history.NewPersistenceBucket — mirroring the server's
-// common/quotas/dynamic.go:88 `burst := int(rate * ratio)`), never from the
-// catalog comment. Each case drives maxQPS+burst+ε same-instant writes and
-// counts how many land at t=0.
+// TestS4BurstRatioCodePin pins the derived burst: the effective burst observed
+// from behavior equals QPS × PersistenceQPSBurstRatio, with the ratio's server
+// default 1.0 giving burst == QPS. The burst is derived at the rate-limiter
+// construction site (history.NewPersistenceBucket — mirroring the server's
+// common/quotas/dynamic.go:88 `burst := int(rate * ratio)`). Each case drives
+// maxQPS+burst+ε same-instant writes and counts how many land at t=0.
 func TestS4BurstRatioCodePin(t *testing.T) {
 	type want struct {
 		name     string

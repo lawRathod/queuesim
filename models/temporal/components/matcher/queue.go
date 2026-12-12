@@ -466,7 +466,7 @@ func (q *MatchQueue) Stats() (synced, spooled, rejected, dispatched, refused, dr
 func (q *MatchQueue) HasRNG() bool { return q.rng != nil }
 
 func src(sim *core.Simulation, prefix, name string) core.RNG {
-	// Double "temporal." is intentional — binder path isolation post-hybrid (ADR-091).
+	// Double "temporal." is intentional — binder path isolation post-hybrid.
 	if prefix != "" {
 		return sim.Substream("model.temporal.temporal." + prefix + "." + name)
 	}

@@ -6,13 +6,10 @@ import (
 	"testing"
 )
 
-// S3 seam (WP3, ADR-106 / plan
-// 2026-09-07-four-grounded-performance-seams-phase1.md): server-side
-// poller-scaling cap on scaleElastic — cfg.PollerScaleWaitMs (wait gate:
-// decisions scaled at most every WaitMs) + cfg.PollerDecisionsPerSec
-// (decisions/s token bucket). 0 = off = today's behavior. WP0 already
-// added the fields + validation (seams_test.go); WP3 wires the behavior in
-// matching_scale.go.
+// S3 seam: server-side poller-scaling cap on scaleElastic —
+// cfg.PollerScaleWaitMs (wait gate: decisions scaled at most every WaitMs) +
+// cfg.PollerDecisionsPerSec (decisions/s token bucket). 0 = off = today's
+// behavior; the behavior lives in matching_scale.go.
 //
 // Source pins (temporal submodule @ ffddf6fdc):
 //
@@ -27,16 +24,15 @@ import (
 //     +1; decision cadence rate-limited per physical queue)
 //     service/matching/physical_task_queue_manager.go:851-898
 //
-// Divergence (recorded, never silently fixed — ADR-102): the real server
-// issues the suggestion only on a MATCHED task and the SDK executes it only
-// if its ingestion-growth gate passes (sdk/internal_worker_base.go:733-783,
-// 100ms report). Neither is modeled; the model may relieve faster than the
-// real server and that divergence is a first-class C7 finding.
+// Divergence (documented, not hidden): the real server issues the suggestion
+// only on a MATCHED task and the SDK executes it only if its ingestion-growth
+// gate passes (sdk/internal_worker_base.go:733-783, 100ms report). Neither is
+// modeled; the model may relieve faster than the real server.
 //
 // The model seam does NOT carry server defaults: the fields stay 0 = off
-// (the neutrality contract). A C7 sweep cell opts into the seam by setting
-// the server-default values itself (wait 1000ms, decisions 10/s) — pinned
-// below as references, mirroring how contract_test.go pins server values.
+// (the neutrality contract). A sweep that opts into the seam sets the
+// server-default values itself (wait 1000ms, decisions 10/s) — pinned below
+// as references, mirroring how contract_test.go pins server values.
 
 // S3 server-reference constants (ms / decisions-s) — the pins above.
 const (
@@ -259,13 +255,11 @@ func TestS3ElasticRunDeterminism(t *testing.T) {
 	t.Logf("seam-off digest %q / seam-on digest %q differ (elastic relief throttled)", firstDigest[false], firstDigest[true])
 }
 
-// TestS3NeutralityDigest is the WP3 byte-identity gate (the neutrality
-// contract, ADR-106): with both S3 fields at their zero default the two
-// canonical N5 digests stay byte-identical to the recorded pins — zero-draw
-// sha256 a72689e9d1… and draws sha256 c7b0d97d14… (the WP0 pins from
-// seams_test.go, re-pinned here so WP3's own gate runs the digest before
-// and after its seam wiring). A WP3 change that moves a digest at zero is a
-// neutrality violation by construction.
+// TestS3NeutralityDigest is the S3 byte-identity gate: with both S3 fields at
+// their zero default the two canonical N5 digests stay byte-identical to the
+// recorded pins — zero-draw sha256 a72689e9d1… and draws sha256 c7b0d97d14….
+// A change that moves a digest at zero is a neutrality violation by
+// construction.
 func TestS3NeutralityDigest(t *testing.T) {
 	runZeroDraw := func() string {
 		cfg := DefaultConfig()

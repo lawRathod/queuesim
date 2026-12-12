@@ -16,8 +16,5 @@
 //
 // The package also provides Timer and Ticker types that mirror the standard
 // library's time.Timer and time.Ticker, and a deadlineContext that implements
-// context.Context with sim-time-driven deadline checks (extracted from the
-// tasqueue package per ADR-042).
-//
-// See ADR-043 for the full contract and rationale.
+// context.Context with sim-time-driven deadline checks.
 package simclock

@@ -8,8 +8,8 @@ import (
 )
 
 // TestKindValues pins the fault-schedule kind vocabulary to the model's
-// VectorKind strings (ADR-100: plain strings shared with the model leg, no
-// import needed) plus the three reserved kinds.
+// VectorKind strings (plain strings shared with the model leg, no import
+// needed) plus the three reserved kinds.
 func TestKindValues(t *testing.T) {
 	want := []struct {
 		kind Kind
@@ -41,7 +41,7 @@ func TestKindValues(t *testing.T) {
 // TestStatePureFunction asserts State is a pure function of (seed,
 // elapsedMs): the same query twice returns an identical, non-aliasing
 // result, and a different seed may answer differently but is itself
-// deterministic (ADR-100: no hidden state, no mutable seed on Schedule).
+// deterministic.
 func TestStatePureFunction(t *testing.T) {
 	sched, err := NewSchedule(1, []Window{
 		{Kind: KindAddDrop, StartMs: 1000, EndMs: 2000, Rate: 0.3},
@@ -534,8 +534,8 @@ func TestWindowsEnumeration(t *testing.T) {
 // TestReservedKinds asserts NewSchedule accepts windows naming the three
 // reserved kinds (persistence_fail, duplicate, partition) and State returns
 // them. They are RESERVED — no leg behavior exists yet beyond appearing in
-// State output (ADR-100); validation must accept them so the kind set is
-// closed and round-trips.
+// State output; validation must accept them so the kind set is closed and
+// round-trips.
 func TestReservedKinds(t *testing.T) {
 	reserved := []Kind{KindPersistenceFail, KindDuplicate, KindPartition}
 	for _, k := range reserved {

@@ -1,18 +1,17 @@
 // Package task provides deterministic task helpers (Timeout, Retry, Periodic)
 // with cancellation support for the GoDES simulation framework.
 //
-// All tasks are scheduled using simulation time only — no wall-clock
-// dependencies. Cancellation is handled via the simulation's Cancel
-// method (at-pop-skip semantics, ADR-044). The task Handle wraps a
-// core.TaskHandle and delegates Cancel to sim.Cancel.
+// All tasks are scheduled using simulation time only. Cancellation goes
+// through the simulation's Cancel method (at-pop-skip); the task Handle wraps
+// a core.TaskHandle and delegates Cancel to sim.Cancel.
 package task
 
 import "github.com/lawRathod/queuesim/godes/core"
 
 // Manager scopes task scheduling methods. Create with NewManager().
 //
-// Manager is not goroutine-safe. It must only be used within a single
-// simulation execution context (GOMAXPROCS=1 model per ADR-001/ADR-003).
+// Manager is not goroutine-safe; use it from a single simulation execution
+// context only.
 type Manager struct{}
 
 // NewManager creates a new Manager.

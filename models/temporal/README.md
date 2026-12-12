@@ -28,7 +28,7 @@ a runtime scheduling behavior, not a Service.
 |---|---|---|
 | `matcher.Task` / `TaskClass` | Unit of work `{ID, Attempt, Class, BornMs}` + fanout lineage (`Depth`, `ParentID`) and a `Rescheduled` flag. Classes: `TaskWfStart` / `TaskActivity` / `TaskWfComplete` | `model.Task`/`TaskClass` — same shape minus the lineage fields; library splits `TaskWfComplete` into `TaskWfSchedule` + `TaskWfComplete` |
 | `matcher.MatchQueue` | A **task queue**: a FIFO backlog of spooled tasks plus a list of parked (long-polling) pollers. An add tries the **sync-match fast path** (hand the task straight to a parked poller) and otherwise **spools** to the backlog; a parked poller later drains the backlog. The richer, original variant of the library queue | `model.TaskQueue` — same job, same `Park`/`AddSync` mechanics. MatchQueue keeps Temporal-specific knobs the general queue dropped: sync-match *window* timing, backlog-age gate, token-bucket dispatch, child/root `forwardReliable` flag. `MatchingCapacity` is vestigial (matching is persistence-backed → adds never reject); the library queue does enforce capacity |
-| `worker.Pool` | A **fleet of long-polling workers** over one queue: `N` pollers parked on the queue, each handed one task at a time, executes it after a service time, then **re-parks**. The "poller" is not a separate component — it is a parked slot in the pool | `model.Worker` — same semantics; the library `Worker` is this pool generalized (`model/worker.go`). The library's *other* consumer, `model.Poller` (fixed-interval polling automaton, ADR-068), is what **tasqueue** uses — not this model |
+| `worker.Pool` | A **fleet of long-polling workers** over one queue: `N` pollers parked on the queue, each handed one task at a time, executes it after a service time, then **re-parks**. The "poller" is not a separate component — it is a parked slot in the pool | `model.Worker` — same semantics; the library `Worker` is this pool generalized (`model/worker.go`). The library's *other* consumer, `model.Poller` (fixed-interval polling automaton), is what **tasqueue** uses — not this model |
 | `matcher.TokenBucket` | A **deterministic rate limiter**: tokens refill lazily against sim time at consume time. Used for the dispatch throttle and the child-partition drain bound | none — no library token bucket; a small bespoke limiter |
 | `model.RetryController` | The activity **retry policy** (initial interval, coefficient, attempt cap, `BackoffMs`/`CanRetry`) | **used directly** — the library type, not a reimplementation (`rt.retry`) |
 | `history.HistoryShard` | The **persistence + scheduling stage** for the workflows a shard owns (see below — bespoke) | none |
@@ -196,8 +196,8 @@ fault. A drop never consumes the activity retry budget.
 ### Faults
 
 Two mutually-exclusive sources (both route through the same dispatcher):
-`Config.Vector` (a `model.DecisionVector` — the library's ADR-069 surface)
-or `Config.FaultSchedule` (a shared schedule, ADR-100). The kinds are the
+`Config.Vector` (a `model.DecisionVector` — the library's decision-vector
+surface) or `Config.FaultSchedule` (a shared fault schedule). The kinds are the
 library's vector kinds (`model.KindAddDrop`, …); the *application* lives in
 the model-local `faults/` subpackage because the injection chokepoints are
 this model's bespoke components, not library `Target`s. Kinds:
@@ -206,7 +206,7 @@ this model's bespoke components, not library `Target`s. Kinds:
 `persistence_stall`, `poll_jitter`, `s2c_shorten`, `backlog_surge`.
 The default activity-failure window is `FaultStartMs`/`FaultEndMs`.
 
-### Performance seams (ADR-106, all zero = off)
+### Performance seams (all zero = off)
 
 S1 forwarder caps (`ForwarderMaxOutstandingPolls/Tasks`), S2 append
 threshold (`AppendThreshold`), S3 poller-scaling gates

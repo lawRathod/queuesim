@@ -11,12 +11,11 @@ import (
 
 // faultScheduleTest helpers -------------------------------------------------
 //
-// These tests pin the WP1 model-leg contract (ADR-100/ADR-101): a Config
-// carrying a non-nil faultsched.Source applies, per pump tick, the faults
-// State returns at sim.Now() — through the SAME faults.Target dispatcher the
-// cfg.Vector path uses. A nil schedule reproduces today's cfg.Vector-only
-// behavior BYTE-IDENTICALLY (the nil-neutrality gate: the pinned digests
-// 9a1ab1b5…/ee4406b9… must not move).
+// These tests pin the schedule contract: a Config carrying a non-nil
+// faultsched.Source applies, per pump tick, the faults State returns at
+// sim.Now() — through the same faults.Target dispatcher the cfg.Vector path
+// uses. A nil schedule reproduces today's cfg.Vector-only behavior
+// byte-identically (the pinned digests 9a1ab1b5…/ee4406b9… must not move).
 
 // mustSchedule builds a schedule, failing the test on validation error.
 func mustSchedule(t *testing.T, seed int64, windows []faultsched.Window) *faultsched.Schedule {

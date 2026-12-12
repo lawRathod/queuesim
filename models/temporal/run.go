@@ -71,8 +71,8 @@ func (t *Topology) Capture() *capture.Recorder { return t.rt.cap }
 // picture is DERIVED FROM RUNTIME CAPTURE instead: set Config.Capture and
 // the runtime records every mechanism transition at its real chokepoints
 // into the recorder returned by Capture(); capture.Aggregate + Graph.WriteDOT
-// then render the map from what actually traversed (keyed to the ADR-078
-// component ↔ file:line table). Requires the System to be built.
+// then render the map from what actually traversed. Requires the System to
+// be built.
 func (t *Topology) WriteDot(w io.Writer) error { return t.sys.WriteDot(w) }
 
 // System returns the underlying model.System (for inspection and
@@ -149,18 +149,15 @@ func BuildSystem(cfg Config) *model.System {
 // adopts it via WithSim and remains the sole driver. Deterministic for a
 // fixed cfg (fixed seed → identical trace).
 func build(cfg Config) (*model.System, *runtime, error) {
-	// ADR-122: the global run seed (DSTSEED) overrides the config seed, and it
-	// is resolved BEFORE anything is derived from it — the runtime's fault
-	// schedule is seeded from rt.cfg.Seed (fault_target.go), so resolving any
-	// later would give one leg a sim and a fault schedule drawn from two
-	// different numbers. Resolution happens here rather than in NewSystem
-	// because this leg creates the sim itself and adopts it via WithSim.
+	// The global run seed (DSTSEED) overrides cfg.Seed; resolve it before
+	// anything derives from it — the runtime's fault schedule is seeded from
+	// rt.cfg.Seed (fault_target.go).
 	cfg.Seed = seed.Resolve(cfg.Seed)
 	rt, err := newRuntime(cfg)
 	if err != nil {
 		return nil, nil, err
 	}
-	sim, err := core.NewSimulation(cfg.Seed, core.FIFOPolicy{}) //nolint:forbidigo // models/temporal owns the bind; the System adopts the sim (ADR-093)
+	sim, err := core.NewSimulation(cfg.Seed, core.FIFOPolicy{}) //nolint:forbidigo // models/temporal owns the bind; the System adopts the sim
 	if err != nil {
 		return nil, nil, fmt.Errorf("models/temporal: NewSimulation: %w", err)
 	}

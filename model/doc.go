@@ -12,8 +12,8 @@
 // the stochastic distributions in core/dists plus the core/process and
 // core/resource modeling packages. Fault injection is first-class via the
 // faults subpackage (declarative, time-windowed, composable) and the
-// DecisionVector search DSL (ADR-069), which share these contracts with the
-// search and confirm legs.
+// DecisionVector search DSL, which share these contracts with the search
+// and confirm legs.
 //
 // # Pillar two — Service/System authoring
 //
@@ -64,7 +64,7 @@
 // draws and samples in sorted order, so monitoring on/off is bit-identical.
 //
 // Experiment-analysis contracts shared between the model search leg and the
-// bubble confirm leg — dose-response curve classification (ADR-074), dose-
-// frontier wire formats, and recovery classification (ADR-073) — live in the
-// analysis package, not here.
+// bubble confirm leg — dose-response curve classification, dose-frontier
+// wire formats, and recovery classification — live in the analysis package,
+// not here.
 package model

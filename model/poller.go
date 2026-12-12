@@ -18,11 +18,11 @@ type PollerConfig struct {
 	EndMs int64
 }
 
-// Poller is an automaton consumer (ADR-068): it self-reschedules poll
-// events every PollIntervalMs and, while under its in-flight budget, calls
-// the take hook — the topology's dispatch boundary (matching → execution).
-// Service completions are the topology's job; the poller only tracks
-// in-flight accounting via Release.
+// Poller is an automaton consumer: it self-reschedules poll events every
+// PollIntervalMs and, while under its in-flight budget, calls the take hook
+// — the topology's dispatch boundary (matching → execution). Service
+// completions are the topology's job; the poller only tracks in-flight
+// accounting via Release.
 type Poller struct {
 	sim      *core.Simulation
 	cfg      PollerConfig

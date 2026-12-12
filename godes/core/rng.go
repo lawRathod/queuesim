@@ -37,9 +37,8 @@ func (s *stdlibRNG) Float64() float64 {
 	return s.r.Float64()
 }
 
-// lockedRNG serializes draws through the simulation mutex — race-free.
-// Draw ORDER remains caller-dependent (fixed in Layer 3, ADR-058); this
-// layer only removes the data race.
+// lockedRNG serializes draws through the simulation mutex, removing the data
+// race; draw order remains caller-dependent.
 type lockedRNG struct {
 	mu    *sync.Mutex
 	inner RNG
@@ -73,15 +72,9 @@ func deriveSubstreamSeed(root uint64, name string) uint64 {
 }
 
 // DeriveSubstreamSeed returns the deterministic seed of the named substream
-// under root. It is the exported form of the engine's own derivation, so a
-// caller outside the engine (a bench that draws without a Simulation)
-// addresses the SAME stream family rather than re-inventing one.
-//
-// ADR-089: a substream name is a dotted path, e.g. "raft.soak.faults", so two
-// draw sites cannot collide by sharing a bare name.
-//
-// Determinism contract: a pure function of (root, name). It draws no random
-// value and reads no clock, so the same pair always yields the same seed.
+// under root; names are dotted paths, e.g. "raft.soak.faults", so two draw
+// sites cannot collide by sharing a bare name. It is a pure function of
+// (root, name) that draws no random value and reads no clock.
 func DeriveSubstreamSeed(root uint64, name string) uint64 {
 	return deriveSubstreamSeed(root, name)
 }

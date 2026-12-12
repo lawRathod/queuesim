@@ -100,7 +100,7 @@ func TestHistogramSumSqOverflowGuard(t *testing.T) {
 	}
 }
 
-// TestMonitorHistogramTailPlumbing is the ADR-116 end-to-end gate: the tail
+// TestMonitorHistogramTailPlumbing is the end-to-end gate: the tail
 // statistics must flow through Summary (not just live on Histogram), and the
 // Count gate must suppress a p999 below P999MinCount.
 func TestMonitorHistogramTailPlumbing(t *testing.T) {
