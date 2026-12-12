@@ -28,7 +28,7 @@ import (
 //     coefficient, 5min max — the escalation schedule
 //
 // Neutrality contract (all WP2 tests): cfg.AppendThreshold == 0 leaves the
-// pinned digests (seams_test.go: a72689e9d1… / c7b0d97d14…) byte-identical.
+// pinned digests (seams_test.go: 68aa06d36f… / 02de2c8104…) byte-identical.
 
 // s2StormConfig is the deterministic reject-at-cap scenario: a burst of
 // workflows whose activities ALWAYS fail (activity_failure window active
@@ -58,7 +58,7 @@ func s2StormConfig() Config {
 
 // TestS2ThresholdZeroOff pins the WP2 zero-default contract (TDD first):
 // with AppendThreshold at its zero value the seam is inert — the RNG-storm
-// digest stays byte-identical to the recorded draws pin (c7b0d97d14…, the
+// digest stays byte-identical to the recorded draws pin (02de2c8104…, the
 // WP0 gate) and zero ResourceExhausted sheds are recorded. A threshold so
 // large it can never trip (1<<30) is bit-identical to 0 — the seam being
 // consulted-but-never-tripped is today's exact behavior.
@@ -82,7 +82,7 @@ func TestS2ThresholdZeroOff(t *testing.T) {
 	if zeroSheds != 0 {
 		t.Fatalf("AppendThreshold=0 recorded %d ResourceExhausted sheds — seam must be inert at 0", zeroSheds)
 	}
-	const pinDraws = "c7b0d97d145079f610ce447adb1f2afa2f580031ae7a2f3328f43684d860a5bf"
+	const pinDraws = "02de2c8104c09134978666719c5aee44aef94fd4d1f3aa5c475cc9abd1d60c28"
 	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(zeroDigest))); got != pinDraws {
 		t.Fatalf("draws digest moved at AppendThreshold=0:\nsha256 = %s\npin     = %s", got, pinDraws)
 	}
@@ -102,7 +102,7 @@ func TestS2ThresholdZeroOff(t *testing.T) {
 // TestS2NeutralityDigest is the WP2 byte-identity gate (run before/after —
 // the digests pinned in seams_test.go must NOT move): with all seam fields
 // at their zero default both canonical N5 digests stay byte-identical to
-// the recorded pins (zero-draw a72689e9d1…, draws c7b0d97d14…). WP2 wired
+// the recorded pins (zero-draw 68aa06d36f…, draws 02de2c8104…). WP2 wired
 // the S2 reject path into every add; this proves the zero path is untouched.
 func TestS2NeutralityDigest(t *testing.T) {
 	runZeroDraw := func() string {
@@ -133,8 +133,8 @@ func TestS2NeutralityDigest(t *testing.T) {
 		}
 		return top.Run().Digest
 	}
-	const pinZeroDraw = "a72689e91d1c1ca6feb5b79c30ed2aed52df1f1e88bfc446a1dcb59bdf3ea87e"
-	const pinDraws = "c7b0d97d145079f610ce447adb1f2afa2f580031ae7a2f3328f43684d860a5bf"
+	const pinZeroDraw = "68aa06d36fed13a0807159e1049519bbf3833d5a070b62f1d2fd9099d44f8b78"
+	const pinDraws = "02de2c8104c09134978666719c5aee44aef94fd4d1f3aa5c475cc9abd1d60c28"
 	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(runZeroDraw()))); got != pinZeroDraw {
 		t.Fatalf("zero-draw digest moved with seams at zero:\nsha256 = %s\npin     = %s", got, pinZeroDraw)
 	}

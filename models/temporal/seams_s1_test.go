@@ -296,8 +296,8 @@ func TestS1CapOnDormantSeamByteIdentical(t *testing.T) {
 // TestS1NeutralityDigest is the WP1 neutrality gate: with both forwarder
 // caps at their zero (off) default the canonical N5 digests stay
 // byte-identical to the WP0 pins recorded in seams_test.go — the zero-draw
-// path sha256 a72689e9d1… and the draws path sha256 c7b0d97d14… (re-captured
-// at the 2026-09-09 traceability closeout, commit 8c45016). Any WP that
+// path sha256 68aa06d36f… and the draws path sha256 02de2c8104… (re-captured
+// at the 2026-12-12 float64-mean change; the trace is unchanged). Any WP that
 // wires a seam must not change behavior at zero.
 func TestS1NeutralityDigest(t *testing.T) {
 	zero := seamZeroConfig() // every seam field EXPLICITLY zero (seams_test.go)
@@ -330,8 +330,8 @@ func TestS1NeutralityDigest(t *testing.T) {
 		return top.Run().Digest
 	}
 
-	const pinZeroDraw = "a72689e91d1c1ca6feb5b79c30ed2aed52df1f1e88bfc446a1dcb59bdf3ea87e"
-	const pinDraws = "c7b0d97d145079f610ce447adb1f2afa2f580031ae7a2f3328f43684d860a5bf"
+	const pinZeroDraw = "68aa06d36fed13a0807159e1049519bbf3833d5a070b62f1d2fd9099d44f8b78"
+	const pinDraws = "02de2c8104c09134978666719c5aee44aef94fd4d1f3aa5c475cc9abd1d60c28"
 
 	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(runZeroDraw()))); got != pinZeroDraw {
 		t.Fatalf("S1 zero-draw digest moved with caps at zero:\nsha256 = %s\npin     = %s", got, pinZeroDraw)

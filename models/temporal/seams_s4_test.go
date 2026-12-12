@@ -292,9 +292,9 @@ func TestS4DeterminismRepeats(t *testing.T) {
 
 // TestS4NeutralityDigest is the WP4 byte-identity gate: with all seam fields
 // at zero (S4 off), the two canonical N5 digests stay byte-identical to the
-// pins recorded in seams_test.go — zero-draw sha256 a72689e9d1… and draws
-// sha256 c7b0d97d14… (re-captured at the 2026-09-09 traceability closeout,
-// commit 8c45016). WP4 must not change behavior at zero.
+// pins recorded in seams_test.go — zero-draw sha256 68aa06d36f… and draws
+// sha256 02de2c8104… (re-captured at the 2026-12-12 float64-mean change; the
+// trace is unchanged). WP4 must not change behavior at zero.
 func TestS4NeutralityDigest(t *testing.T) {
 	runZeroDraw := func() string {
 		cfg := seamZeroConfig()
@@ -325,8 +325,8 @@ func TestS4NeutralityDigest(t *testing.T) {
 		return top.Run().Digest
 	}
 
-	const pinZeroDraw = "a72689e91d1c1ca6feb5b79c30ed2aed52df1f1e88bfc446a1dcb59bdf3ea87e"
-	const pinDraws = "c7b0d97d145079f610ce447adb1f2afa2f580031ae7a2f3328f43684d860a5bf"
+	const pinZeroDraw = "68aa06d36fed13a0807159e1049519bbf3833d5a070b62f1d2fd9099d44f8b78"
+	const pinDraws = "02de2c8104c09134978666719c5aee44aef94fd4d1f3aa5c475cc9abd1d60c28"
 
 	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(runZeroDraw()))); got != pinZeroDraw {
 		t.Fatalf("zero-draw digest moved with S4 off:\nsha256 = %s\npin     = %s", got, pinZeroDraw)

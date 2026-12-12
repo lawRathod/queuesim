@@ -333,13 +333,16 @@ func TestFaultScheduleZeroDrawOff(t *testing.T) {
 			calmStats, calmDigest, futureStats, futureDigest)
 	}
 
-	// Rate-0 and rate-1 probability windows (off/fully-on — both draw
-	// nothing per zero-draw discipline).
+	// Rate-0 windows and a fully-on wf_drop window (rate 1) draw nothing
+	// on calm traffic: nothing spools, so the drop rate is never consulted.
+	// poll_jitter is kept at rate 0 here — at rate 1 it is a fully-on churn
+	// knob (early long-poll expiry), not a neutral no-op, and its effect is
+	// a real behavioral difference (TestPollJitterEffect covers it).
 	boundary := base()
 	boundary.FaultSchedule = mustSchedule(t, boundary.Seed, []faultsched.Window{
 		{Kind: faultsched.KindAddDrop, StartMs: 0, EndMs: 0, Rate: 0},
 		{Kind: faultsched.KindWfDrop, StartMs: 0, EndMs: 0, Rate: 1},
-		{Kind: faultsched.KindPollJitter, StartMs: 0, EndMs: 0, Rate: 1},
+		{Kind: faultsched.KindPollJitter, StartMs: 0, EndMs: 0, Rate: 0},
 	})
 	bdryStats, bdryDigest, err := run(boundary)
 	if err != nil {

@@ -3,6 +3,7 @@ package monitor
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -187,27 +188,29 @@ type CounterSummary struct {
 }
 
 // GaugeSummary is the finalized state of one gauge: last/max/mean of its
-// sampled series plus the sample count. See CounterSummary.LabelSet.
+// sampled series plus the sample count. Mean is fractional (0.5 is reported
+// as 0.5, not truncated to 0). See CounterSummary.LabelSet.
 type GaugeSummary struct {
 	Name     string
 	LabelSet string
 	Last     int64
 	Max      int64
 	Count    uint64
-	Mean     int64
+	Mean     float64
 }
 
 // HistogramSummary is the finalized percentile summary of one histogram.
-// See CounterSummary.LabelSet. P999Ms is 0 unless Count >= P999MinCount (the
-// gate in Histogram.P999Ms); StdDevMs is the integer population standard
-// deviation. Neither is rendered by Metrics.String() — that serialization is
-// frozen.
+// See CounterSummary.LabelSet. MeanMs is fractional (a mean of 0.5 ms is
+// reported as 0.5, not truncated to 0). P999Ms is 0 unless Count >=
+// P999MinCount (the gate in Histogram.P999Ms); StdDevMs is the integer
+// population standard deviation. Neither is rendered by Metrics.String() —
+// that serialization is frozen.
 type HistogramSummary struct {
 	Name     string
 	LabelSet string
 	Count    uint64
 	MaxMs    int64
-	MeanMs   int64
+	MeanMs   float64
 	P50Ms    int64
 	P90Ms    int64
 	P99Ms    int64
@@ -262,9 +265,11 @@ func (ms Metrics) Histogram(name string) (HistogramSummary, bool) {
 
 // String returns a stable, sorted, deterministic serialization of Metrics.
 // An unlabeled metric renders byte-identically to the pre-label format (bare
-// name); a labeled metric renders name{k=v,k2=v2}. This serialization is the
-// determinism evidence seam and is FROZEN — the tail fields
-// P999Ms/StdDevMs are deliberately not rendered here.
+// name); a labeled metric renders name{k=v,k2=v2}. Means render exactly:
+// an integral mean keeps its old integer bytes, while a fractional mean
+// renders as e.g. 0.5. This serialization is the determinism evidence seam
+// and is FROZEN — the tail fields P999Ms/StdDevMs are deliberately not
+// rendered here.
 func (ms Metrics) String() string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "counters[%d]", len(ms.Counters))
@@ -273,21 +278,30 @@ func (ms Metrics) String() string {
 	}
 	fmt.Fprintf(&sb, " gauges[%d]", len(ms.Gauges))
 	for _, g := range ms.Gauges {
-		fmt.Fprintf(&sb, "{%s=last:%d,max:%d,mean:%d,n:%d}", g.Name+g.LabelSet, g.Last, g.Max, g.Mean, g.Count)
+		fmt.Fprintf(&sb, "{%s=last:%d,max:%d,mean:%s,n:%d}", g.Name+g.LabelSet, g.Last, g.Max, formatMean(g.Mean), g.Count)
 	}
 	fmt.Fprintf(&sb, " histograms[%d]", len(ms.Histograms))
 	for _, h := range ms.Histograms {
-		fmt.Fprintf(&sb, "{%s=n:%d,max:%d,mean:%d,p50:%d,p90:%d,p99:%d}",
-			h.Name+h.LabelSet, h.Count, h.MaxMs, h.MeanMs, h.P50Ms, h.P90Ms, h.P99Ms)
+		fmt.Fprintf(&sb, "{%s=n:%d,max:%d,mean:%s,p50:%d,p90:%d,p99:%d}",
+			h.Name+h.LabelSet, h.Count, h.MaxMs, formatMean(h.MeanMs), h.P50Ms, h.P90Ms, h.P99Ms)
 	}
 	return sb.String()
 }
 
-func mean(sum uint64, count uint64) int64 {
+// mean returns the exact average of sum/count, or 0 when count is 0. The
+// result is float64 so a mean of 0.5 is not truncated to 0.
+func mean(sum uint64, count uint64) float64 {
 	if count == 0 {
 		return 0
 	}
-	return int64(sum / count)
+	return float64(sum) / float64(count)
+}
+
+// formatMean renders a mean in the digest without an exponent and with the
+// shortest representation that round-trips: an integral mean still renders
+// as "9" (pre-truncation bytes), while a fractional mean renders as "0.5".
+func formatMean(v float64) string {
+	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 
 // sortedNames returns the sorted keys of a string-keyed map (deterministic

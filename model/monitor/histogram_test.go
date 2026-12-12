@@ -16,7 +16,7 @@ func TestHistogramPercentiles(t *testing.T) {
 		t.Fatalf("MaxMs=%d want 5", h.MaxMs())
 	}
 	if h.MeanMs() != 3 {
-		t.Fatalf("MeanMs=%d want 3", h.MeanMs())
+		t.Fatalf("MeanMs=%v want 3", h.MeanMs())
 	}
 	// 100th percentile = max bucket representative (lower bound of the
 	// bucket holding the max), here bucket 3 covers [4,7] → 4.

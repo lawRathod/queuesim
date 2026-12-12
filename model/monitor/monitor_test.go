@@ -52,6 +52,38 @@ func TestMonitorSampleSummary(t *testing.T) {
 	}
 }
 
+// TestMonitorFractionalMeans is the truncation regression gate: a gauge
+// sampled as {0,1} has mean 0.5, and a histogram fed {0,1} twice has mean
+// 0.5 ms. Both must report the fraction, and the digest must render it
+// without changing the integral-mean bytes locked by
+// TestMetricsStringUnlabeledGolden.
+func TestMonitorFractionalMeans(t *testing.T) {
+	m := New()
+	idx := 0
+	values := []int64{0, 1}
+	m.AddGauge("q", func() int64 { return values[idx] })
+	m.AddHistogram("lat", func() []int64 { return []int64{0, 1} })
+	m.Sample()
+	idx = 1
+	m.Sample()
+
+	sum := m.Summary()
+	g, ok := sum.Gauge("q")
+	if !ok || g.Mean != 0.5 {
+		t.Fatalf("gauge mean = %+v, want 0.5 (0.5 must not truncate to 0)", g)
+	}
+	h, ok := sum.Histogram("lat")
+	if !ok || h.MeanMs != 0.5 || h.Count != 4 {
+		t.Fatalf("histogram mean = %+v, want 0.5 over 4 samples", h)
+	}
+	digest := m.Digest()
+	for _, want := range []string{"{q=last:1,max:1,mean:0.5,n:2}", "{lat=n:4,max:1,mean:0.5,"} {
+		if !strings.Contains(digest, want) {
+			t.Fatalf("digest missing %q:\n%s", want, digest)
+		}
+	}
+}
+
 // TestMonitorDeterminism asserts an identical sampling schedule yields a
 // byte-identical digest across independent monitors.
 func TestMonitorDeterminism(t *testing.T) {

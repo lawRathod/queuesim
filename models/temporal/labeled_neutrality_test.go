@@ -263,7 +263,7 @@ func TestLabeledMetricsUnlimitedBudget(t *testing.T) {
 			t.Fatalf("matching.utilization registered with unlimited budget: %+v", g)
 		}
 		if g.Last < 0 || g.Mean < 0 {
-			t.Fatalf("gauge %s%s last=%d mean=%d, want >= 0 (unsigned accumulator)", g.Name, g.LabelSet, g.Last, g.Mean)
+			t.Fatalf("gauge %s%s last=%d mean=%v, want >= 0 (unsigned accumulator)", g.Name, g.LabelSet, g.Last, g.Mean)
 		}
 	}
 }

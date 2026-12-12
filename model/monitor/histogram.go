@@ -60,12 +60,13 @@ func (h *Histogram) Count() uint64 { return h.count }
 // MaxMs returns the largest recorded sample.
 func (h *Histogram) MaxMs() int64 { return h.maxMs }
 
-// MeanMs returns the integer-rounded mean of recorded samples.
-func (h *Histogram) MeanMs() int64 {
+// MeanMs returns the exact fractional mean of recorded samples (0 for an
+// empty histogram). A mean of 0.5 ms is 0.5, not truncated to 0.
+func (h *Histogram) MeanMs() float64 {
 	if h.count == 0 {
 		return 0
 	}
-	return int64(h.sumMs / uint64(h.count))
+	return float64(h.sumMs) / float64(h.count)
 }
 
 // StdDevMs returns the integer population standard deviation (floor of the

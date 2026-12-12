@@ -12,7 +12,7 @@ import (
 // S3 poller wait + decisions cap, S4 persistence QPS), all zero by default.
 // The neutrality contract (zero = off) is proven here: with all seams at
 // their zero default the N5 digest stays byte-identical to the recorded pins
-// (zero-draw path a72689e9d1…, draws path c7b0d97d14…).
+// (zero-draw path 68aa06d36f…, draws path 02de2c8104…).
 
 // seamZeroConfig returns DefaultConfig with every seam field EXPLICITLY at
 // zero (the neutrality contract's off position — same value the zero-value
@@ -152,11 +152,13 @@ func TestSeamConfigValidation(t *testing.T) {
 
 // TestSeamZeroDefaultNeutralDigest is the WP0 byte-identity gate: with all
 // seams at zero (DefaultConfig), the two canonical N5 digests stay
-// byte-identical to the recorded pins — zero-draw sha256 a72689e9d1… and
-// draws sha256 c7b0d97d14… (digests re-captured at the 2026-09-09
-// traceability closeout, commit 8c45016). A WP that wires a seam must not
-// change behavior at zero; if a digest legitimately moves (calibration), the
-// pin is re-captured deliberately and recorded, never silently.
+// byte-identical to the recorded pins — zero-draw sha256 68aa06d36f… and
+// draws sha256 02de2c8104… (re-captured at the 2026-12-12 float64-mean
+// change: the simulation trace is unchanged, only fractional gauge and
+// histogram means now render their fractions instead of truncating). A WP
+// that wires a seam must not change behavior at zero; if a digest
+// legitimately moves (calibration or a metric-format change), the pin is
+// re-captured deliberately and recorded, never silently.
 func TestSeamZeroDefaultNeutralDigest(t *testing.T) {
 	// Zero-draw determinism path (TestDeterminismN5 scenario).
 	runZeroDraw := func() string {
@@ -189,8 +191,8 @@ func TestSeamZeroDefaultNeutralDigest(t *testing.T) {
 		return top.Run().Digest
 	}
 
-	const pinZeroDraw = "a72689e91d1c1ca6feb5b79c30ed2aed52df1f1e88bfc446a1dcb59bdf3ea87e"
-	const pinDraws = "c7b0d97d145079f610ce447adb1f2afa2f580031ae7a2f3328f43684d860a5bf"
+	const pinZeroDraw = "68aa06d36fed13a0807159e1049519bbf3833d5a070b62f1d2fd9099d44f8b78"
+	const pinDraws = "02de2c8104c09134978666719c5aee44aef94fd4d1f3aa5c475cc9abd1d60c28"
 
 	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(runZeroDraw()))); got != pinZeroDraw {
 		t.Fatalf("zero-draw digest moved with seams at zero:\nsha256 = %s\npin     = %s", got, pinZeroDraw)

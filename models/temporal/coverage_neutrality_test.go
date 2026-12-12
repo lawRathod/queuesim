@@ -15,8 +15,10 @@ import (
 // the recorder observed queries.
 
 const (
-	pinCoverageZeroDraw = "a72689e91d1c1ca6feb5b79c30ed2aed52df1f1e88bfc446a1dcb59bdf3ea87e"
-	pinCoverageDraws    = "c7b0d97d145079f610ce447adb1f2afa2f580031ae7a2f3328f43684d860a5bf"
+	// Re-captured 2026-12-12 when fractional gauge/histogram means joined the
+	// digest (the simulation trace is unchanged).
+	pinCoverageZeroDraw = "68aa06d36fed13a0807159e1049519bbf3833d5a070b62f1d2fd9099d44f8b78"
+	pinCoverageDraws    = "02de2c8104c09134978666719c5aee44aef94fd4d1f3aa5c475cc9abd1d60c28"
 )
 
 // TestScheduleDecisionLogZeroDefault pins the neutral default: the recorder
