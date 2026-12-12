@@ -1,10 +1,13 @@
 package lab
 
 import (
+	"os"
+	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/lawRathod/queuesim/godes/seed"
 	"github.com/lawRathod/queuesim/models/tasqueue"
 	"github.com/lawRathod/queuesim/models/temporal"
 )
@@ -79,6 +82,9 @@ func TestEveryScenarioRuns(t *testing.T) {
 			}
 			if r.SimEndMs <= 0 {
 				t.Errorf("sim end %d", r.SimEndMs)
+			}
+			if want := int64(r.Knobs["sim_end_ms"]); r.SimEndMs != want {
+				t.Errorf("sim end %d, want the configured horizon %d", r.SimEndMs, want)
 			}
 			if got := metricValue(r, "attempts_per_start"); got < 0 {
 				t.Errorf("negative attempts per start %v", got)
@@ -159,7 +165,11 @@ func TestKnobOverrideReachesTheModel(t *testing.T) {
 }
 
 func TestSweepVariesBySeed(t *testing.T) {
-	points, err := Sweep("retry-storm", nil, []int64{1, 2, 3})
+	if _, ok := seed.Global(); ok {
+		t.Skip("DSTSEED overrides per-seed runs; Sweep rejects it by design")
+	}
+	seeds := []int64{1, 2, 3}
+	points, err := Sweep("retry-storm", nil, seeds)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +177,10 @@ func TestSweepVariesBySeed(t *testing.T) {
 		t.Fatalf("got %d points", len(points))
 	}
 	distinct := map[string]bool{}
-	for _, p := range points {
+	for i, p := range points {
+		if p.Seed != seeds[i] {
+			t.Errorf("point %d seed = %d, want the requested %d", i, p.Seed, seeds[i])
+		}
 		distinct[p.Digest] = true
 		if p.Digest == "" {
 			t.Error("empty digest in sweep")
@@ -175,6 +188,40 @@ func TestSweepVariesBySeed(t *testing.T) {
 	}
 	if len(distinct) < 2 {
 		t.Errorf("all seeds produced one digest: %v", distinct)
+	}
+}
+
+// TestSweepRejectsDSTSEED pins the DSTSEED rule: the environment carries one
+// process-wide run seed and overrides every config seed, so a sweep would run
+// one seed N times while reporting N different seeds. It must fail clearly
+// instead. The environment is read once per process, so the check runs in a
+// child test binary with DSTSEED set.
+func TestSweepRejectsDSTSEED(t *testing.T) {
+	const helperEnv = "QUEUESIM_SWEEP_DSTSEED_HELPER"
+	if os.Getenv(helperEnv) == "1" {
+		_, err := Sweep("retry-storm", nil, []int64{1, 2})
+		if err == nil {
+			t.Fatal("Sweep succeeded with DSTSEED set; it would report the seeds it was given while running the global one")
+		}
+		for _, want := range []string{seed.Env, "17", "unset"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("error %q does not mention %q", err, want)
+			}
+		}
+		return
+	}
+	env := make([]string, 0, len(os.Environ())+2)
+	for _, e := range os.Environ() {
+		if strings.HasPrefix(e, seed.Env+"=") || strings.HasPrefix(e, helperEnv+"=") {
+			continue
+		}
+		env = append(env, e)
+	}
+	env = append(env, helperEnv+"=1", seed.Env+"=17")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSweepRejectsDSTSEED$")
+	cmd.Env = env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("DSTSEED sweep check failed: %v\n%s", err, out)
 	}
 }
 

@@ -188,8 +188,8 @@ func executeTemporal(vals map[string]float64, requestedSeed int64) (out *Run, er
 	tb.finish(temporalRateSources)
 
 	st := res.Stats
-	// Rates use the pump window, not Result.SimEndMs: long-poll expiries can
-	// push the tail far past the horizon and would understate goodput.
+	// Rates use the pump window, not Result.TailEndMs: long-poll expiries
+	// can push the tail far past the horizon and would understate goodput.
 	elapsed := int64(vals["sim_end_ms"])
 	if n := len(tb.t); n > 0 {
 		elapsed = tb.t[n-1]
@@ -411,9 +411,18 @@ func Execute(req Request) (*Run, error) {
 // Sweep runs a scenario once per seed and returns the digest-bearing
 // summary points. The same config with the same seed must always produce
 // the same digest; different seeds trace different random streams.
+//
+// A sweep's seed list is a protocol set: each run must use its own seed.
+// DSTSEED is a single process-wide run seed that overrides every config
+// seed, so a sweep cannot honor both. Rather than run one seed N times
+// while reporting N different seeds, Sweep fails with an error naming
+// DSTSEED; unset it to run the sweep (see godes/seed).
 func Sweep(scenarioID string, knobs map[string]float64, seeds []int64) ([]SweepPoint, error) {
 	if len(seeds) == 0 {
 		return nil, fmt.Errorf("sweep needs at least one seed")
+	}
+	if g, ok := seed.Global(); ok {
+		return nil, fmt.Errorf("sweep cannot honor its seed list while %s=%d overrides every run seed; unset %s to sweep", seed.Env, g, seed.Env)
 	}
 	out := make([]SweepPoint, 0, len(seeds))
 	for _, s := range seeds {
