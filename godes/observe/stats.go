@@ -229,48 +229,86 @@ func WilsonInterval(successes, trials uint64, confidence float64) (lo, hi float6
 	return lo, hi, true
 }
 
-// tCritical returns the two-sided critical value t_{1-alpha/2} for the
-// given degrees of freedom. Uses a small-df t-table with linear
-// interpolation below df=120 and the normal quantile above (error < 0.2%
-// at df=120). Supports alpha >= 0.01 exactly; smaller alphas fall back to
-// the normal approximation.
+// tCritical returns the two-sided critical value t_{1-alpha/2} of Student's
+// t distribution with df degrees of freedom, for any alpha in (0, 1) and any
+// df > 0. It inverts the t CDF exactly by bisection, so it is accurate to
+// about 1e-12 at every confidence level and df.
 func tCritical(df float64, alpha float64) float64 {
-	z := normalQuantile(1 - alpha/2)
-	if df > 120 || alpha < 0.01 {
-		return z
+	p := 1 - alpha/2 // the upper quantile we want
+	if !(df > 0) || !(p > 0.5 && p < 1) {
+		return math.NaN()
 	}
-	// Rows: {df, t at alpha=0.05, t at alpha=0.01}.
-	table := [][3]float64{
-		{1, 12.706, 63.657},
-		{2, 4.303, 9.925},
-		{3, 3.182, 5.841},
-		{4, 2.776, 4.604},
-		{5, 2.571, 4.032},
-		{6, 2.447, 3.707},
-		{7, 2.365, 3.499},
-		{8, 2.306, 3.355},
-		{9, 2.262, 3.250},
-		{10, 2.228, 3.169},
-		{15, 2.131, 2.947},
-		{20, 2.086, 2.845},
-		{25, 2.060, 2.787},
-		{30, 2.042, 2.750},
-		{40, 2.021, 2.704},
-		{60, 2.000, 2.660},
-		{120, 1.980, 2.617},
+	lo, hi := 0.0, 1.0
+	for tCDF(hi, df) < p {
+		lo, hi = hi, 2*hi
 	}
-	col := 1
-	if alpha <= 0.01 {
-		col = 2
-	}
-	for i := 0; i < len(table)-1; i++ {
-		lo, hi := table[i], table[i+1]
-		if df >= lo[0] && df <= hi[0] {
-			frac := (df - lo[0]) / (hi[0] - lo[0])
-			return lo[col] + frac*(hi[col]-lo[col])
+	for i := 0; i < 200 && hi-lo > 1e-13*hi; i++ {
+		mid := lo + (hi-lo)/2
+		if tCDF(mid, df) < p {
+			lo = mid
+		} else {
+			hi = mid
 		}
 	}
-	return z
+	return lo + (hi-lo)/2
+}
+
+// tCDF returns P(T <= t) for t >= 0 and Student's t with df degrees of
+// freedom: 1 - I_x(df/2, 1/2)/2 with x = df/(df+t²).
+func tCDF(t, df float64) float64 {
+	return 1 - 0.5*regIncBeta(df/(df+t*t), df/2, 0.5)
+}
+
+// regIncBeta returns the regularized incomplete beta function I_x(a, b),
+// evaluated by its continued fraction (modified Lentz), using the symmetry
+// I_x(a, b) = 1 - I_{1-x}(b, a) where the fraction converges faster.
+func regIncBeta(x, a, b float64) float64 {
+	if x <= 0 {
+		return 0
+	}
+	if x >= 1 {
+		return 1
+	}
+	la, _ := math.Lgamma(a)
+	lb, _ := math.Lgamma(b)
+	lab, _ := math.Lgamma(a + b)
+	front := math.Exp(lab - la - lb + a*math.Log(x) + b*math.Log1p(-x))
+	if x > (a+1)/(a+b+2) {
+		return 1 - front*betaFraction(1-x, b, a)/b
+	}
+	return front * betaFraction(x, a, b) / a
+}
+
+func betaFraction(x, a, b float64) float64 {
+	const tiny = 1e-300
+	c, d := 1.0, 1-(a+b)*x/(a+1)
+	if math.Abs(d) < tiny {
+		d = tiny
+	}
+	d = 1 / d
+	f := d
+	for m := 1; m <= 1000; m++ {
+		fm := float64(m)
+		for _, num := range [2]float64{
+			fm * (b - fm) * x / ((a + 2*fm - 1) * (a + 2*fm)),
+			-(a + fm) * (a + b + fm) * x / ((a + 2*fm) * (a + 2*fm + 1)),
+		} {
+			d = 1 + num*d
+			if math.Abs(d) < tiny {
+				d = tiny
+			}
+			c = 1 + num/c
+			if math.Abs(c) < tiny {
+				c = tiny
+			}
+			d = 1 / d
+			f *= c * d
+		}
+		if math.Abs(c*d-1) < 1e-15 {
+			break
+		}
+	}
+	return f
 }
 
 // normalQuantile computes the inverse standard-normal CDF: it solves

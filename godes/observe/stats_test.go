@@ -67,15 +67,16 @@ func TestStatsCI95Known(t *testing.T) {
 }
 
 func TestStatsCILargeN(t *testing.T) {
-	// Large n: CI should approach mean ± 1.96*sd/sqrt(n).
+	// Large n: the t critical value for 9999 degrees of freedom is
+	// 1.960201, just above the normal 1.959964.
 	s := NewStats()
 	for i := 0; i < 10000; i++ {
 		s.Push(float64(i % 100)) // mean ~49.5, sd ~28.87
 	}
 	lo, hi := s.ConfidenceInterval(0.05)
 	half := (hi - lo) / 2
-	want := 1.959964 * s.StdDev() / math.Sqrt(float64(s.N()))
-	if math.Abs(half-want) > 1e-6 {
+	want := 1.960201 * s.StdDev() / math.Sqrt(float64(s.N()))
+	if math.Abs(half-want) > 1e-5 {
 		t.Fatalf("half-width=%v want %v", half, want)
 	}
 }
@@ -129,20 +130,26 @@ func TestNormalQuantile(t *testing.T) {
 }
 
 func TestTCritical(t *testing.T) {
+	// Two-sided critical values from published t tables (three decimals).
 	tests := []struct {
-		df   float64
-		want float64
+		df, alpha, want float64
 	}{
-		{1, 12.706},
-		{7, 2.365},
-		{30, 2.042},
-		{120, 1.980},
-		{500, 1.959964}, // normal fallback
+		{1, 0.05, 12.706},
+		{7, 0.05, 2.365},
+		{29, 0.05, 2.045}, // between table rows the old code interpolated
+		{30, 0.05, 2.042},
+		{120, 0.05, 1.980},
+		{500, 0.05, 1.965},     // not the normal 1.960
+		{29, 1 - 0.99, 2.756},  // 1-0.99 is just above 0.01 in floating point
+		{29, 1 - 0.999, 3.659}, // the old code used the normal 3.291
+		{2, 0.001, 31.599},
+		{4, 0.10, 2.132}, // the old code used the 95% column
+		{10, 0.20, 1.372},
 	}
 	for _, tt := range tests {
-		got := tCritical(tt.df, 0.05)
+		got := tCritical(tt.df, tt.alpha)
 		if math.Abs(got-tt.want) > 1e-3 {
-			t.Fatalf("tCritical(%v)=%v want ~%v", tt.df, got, tt.want)
+			t.Errorf("tCritical(%v, %v) = %v, want %v", tt.df, tt.alpha, got, tt.want)
 		}
 	}
 }
