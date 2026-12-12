@@ -32,6 +32,11 @@ type runCfg struct {
 
 var baseRun = runCfg{horizon: horizonMs, warmup: warmupMs, reps: replications}
 
+// jacksonCfg gives the open Jackson network a longer window: the app queue is
+// nearly always empty (Lq is a few thousandths), so its time average needs
+// more samples to produce a CI tight enough to contain theory.
+var jacksonCfg = runCfg{horizon: 1_000_000, warmup: 100_000, reps: 20}
+
 // TestMM1 checks the two standard M/M/1 operating points. Queue length is the
 // waiting line (the processor's input buffer); wait is sojourn minus the
 // known mean service time.
@@ -125,6 +130,79 @@ func TestMachineRepair(t *testing.T) {
 	assertTheory(t, res, "mean_queue_len", lq)
 	assertTheory(t, res, "mean_wait_ms", wq)
 	assertTheory(t, res, "mean_system_len", ldown)
+	assertLittle(t, res)
+}
+
+// TestMM1Feedback checks an M/M/1 station with Bernoulli feedback. External
+// arrivals have rate lambda; each service completion returns to the same
+// queue with probability p and otherwise exits. The server therefore sees
+// lambda_eff = lambda/(1-p) and rho = lambda_eff * S, while each task makes
+// 1/(1-p) service visits on average. The exit hook observes the exiting
+// completion, so sojourn is measured from the original BornMs.
+func TestMM1Feedback(t *testing.T) {
+	const (
+		lambda    = 0.002 // external arrivals per ms
+		feedback  = 0.5
+		rho       = lambda * serviceMs / (1 - feedback)
+		queueLen  = rho * rho / (1 - rho)
+		sojournMs = serviceMs / ((1 - feedback) * (1 - rho))
+	)
+	t.Logf("rho=%.4f  Lq=%.4f  E[sojourn]=%.4f ms", rho, queueLen, sojournMs)
+
+	res := run(t, baseRun.reps, feedbackRun(baseRun))
+	assertTheory(t, res, "mean_queue_len", queueLen)
+	assertTheory(t, res, "mean_sojourn_ms", sojournMs)
+	assertLittle(t, res)
+}
+
+// TestJacksonOpenNetwork checks the open Jackson network
+// lb -> app -> db -> app, with app exiting with probability 0.3. The visit
+// ratios come from the traffic equations: v_app = 1/0.3 and
+// v_db = 0.7/0.3. Each station is an independent M/M/1 or M/M/4 at steady
+// state, and the end-to-end sojourn is the visit-weighted sum of the station
+// sojourns.
+func TestJacksonOpenNetwork(t *testing.T) {
+	const (
+		lambda     = 0.008 // external arrivals per ms
+		appToDB    = 0.7
+		lbService  = 10.0
+		appService = 30.0
+		dbService  = 20.0
+		appServers = 4
+	)
+
+	// Traffic equations: v_lb = 1, v_app = 1 + 0.7*v_app, v_db = 0.7*v_app.
+	vApp := 1 / (1 - appToDB)
+	vDB := appToDB / (1 - appToDB)
+	lambdaApp := lambda * vApp
+	lambdaDB := lambda * vDB
+
+	rhoLB := lambda * lbService
+	lqLB := rhoLB * rhoLB / (1 - rhoLB)
+	wqLB := rhoLB * lbService / (1 - rhoLB)
+
+	offeredApp := lambdaApp * appService
+	cProb := erlangC(appServers, offeredApp)
+	wqApp := cProb * appService / (float64(appServers) - offeredApp)
+	lqApp := lambdaApp * wqApp
+
+	rhoDB := lambdaDB * dbService
+	lqDB := rhoDB * rhoDB / (1 - rhoDB)
+	wqDB := rhoDB * dbService / (1 - rhoDB)
+
+	sojournMs := (lbService + wqLB) +
+		vApp*(appService+wqApp) +
+		vDB*(dbService+wqDB)
+	t.Logf("visit ratios: app=%.4f db=%.4f; lambda: app=%.6f db=%.6f", vApp, vDB, lambdaApp, lambdaDB)
+	t.Logf("Erlang C: c=%d a=%.4f C=%.6f; Lq lb=%.4f app=%.4f db=%.4f; E[sojourn]=%.4f ms",
+		appServers, offeredApp, cProb, lqLB, lqApp, lqDB, sojournMs)
+
+	res := run(t, jacksonCfg.reps, jacksonRun(jacksonCfg))
+	assertTheory(t, res, "lb_queue_len", lqLB)
+	assertTheory(t, res, "app_queue_len", lqApp)
+	assertTheory(t, res, "db_queue_len", lqDB)
+	assertTheory(t, res, "mean_queue_len", lqLB+lqApp+lqDB)
+	assertTheory(t, res, "mean_sojourn_ms", sojournMs)
 	assertLittle(t, res)
 }
 
@@ -278,6 +356,174 @@ func tandemRun(cfg runCfg) experiment.RunFunc {
 			"mean_system_len":    systemLen.Mean(),
 			"mean_sojourn_ms":    meanSojourn,
 			"throughput":         throughput,
+		}, nil
+	}
+}
+
+// feedbackRun builds the M/M/1 Bernoulli-feedback loop: every service
+// completion returns to the waiting queue with probability 0.5 and otherwise
+// leaves the network; the exit hook timestamps the exiting completion.
+func feedbackRun(cfg runCfg) experiment.RunFunc {
+	return func(seed int64) (map[string]float64, error) {
+		sim, err := core.NewSimulation(seed, core.FIFOPolicy{})
+		if err != nil {
+			return nil, err
+		}
+		b := model.NewTopologyBuilder(sim)
+		b.AddQueue("waiting", 0)
+		b.AddProcessor(model.ProcessorConfig{
+			Name: "server", Budget: 1, ServiceRate: 1 / serviceMs,
+			ServiceSrc: sim.Substream("validation.feedback.service"),
+			Route:      model.RouteProbabilistic,
+			RouteSrc:   sim.Substream("validation.feedback.route"),
+			ExitWeight: 0.5,
+		})
+		b.Feed(b.Queue("waiting"), b.Processor("server"))
+		b.ConnectWeighted(b.Processor("server"), b.Queue("waiting"), nil, 0.5)
+		b.SetEnd(cfg.horizon)
+
+		waiting := b.Queue("waiting")
+		server := b.Processor("server")
+		queueLen := &experiment.WarmupMean{WarmupMs: cfg.warmup}
+		systemLen := &experiment.WarmupMean{WarmupMs: cfg.warmup}
+		var sojournSum float64
+		var sojournN int64
+		var exitedAtWarmup uint64
+		sampledWarmup := false
+
+		server.OnExit(func(task model.Task, at core.SimTime) {
+			if at.Int64() >= cfg.warmup {
+				sojournSum += float64(at.Int64() - task.BornMs)
+				sojournN++
+			}
+		})
+		b.AddHook(func(now core.SimTime) {
+			if !sampledWarmup && now.Int64() >= cfg.warmup {
+				exitedAtWarmup = server.Exited()
+				sampledWarmup = true
+			}
+			q := float64(waiting.Len() + server.InputLen())
+			queueLen.Observe(now.Int64(), q)
+			systemLen.Observe(now.Int64(), q+float64(server.InFlight()))
+		})
+
+		src := model.NewPoissonSource(sim, model.ArrivalConfig{
+			Queue: waiting,
+			EndMs: cfg.horizon,
+			Name:  "validation.feedback.arrivals",
+		}, 0.002)
+		src.Start()
+
+		topo, err := b.Build()
+		if err != nil {
+			return nil, err
+		}
+		topo.Run()
+
+		meanSojourn := sojournSum / float64(sojournN)
+		throughput := float64(server.Exited()-exitedAtWarmup) / float64(cfg.horizon-cfg.warmup)
+		return map[string]float64{
+			"mean_queue_len":  queueLen.Mean(),
+			"mean_system_len": systemLen.Mean(),
+			"mean_sojourn_ms": meanSojourn,
+			"throughput":      throughput,
+		}, nil
+	}
+}
+
+// jacksonRun builds the open Jackson network lb -> app -> db -> app. The app
+// processor sends 70% of completions to db and exits the other 30%; the exit
+// hook timestamps the end-to-end sojourn from the original BornMs.
+func jacksonRun(cfg runCfg) experiment.RunFunc {
+	return func(seed int64) (map[string]float64, error) {
+		sim, err := core.NewSimulation(seed, core.FIFOPolicy{})
+		if err != nil {
+			return nil, err
+		}
+		b := model.NewTopologyBuilder(sim)
+		b.AddQueue("lb", 0)
+		b.AddQueue("app", 0)
+		b.AddQueue("db", 0)
+		b.AddProcessor(model.ProcessorConfig{
+			Name: "lb_srv", Budget: 1, ServiceRate: 1.0 / 10.0,
+			ServiceSrc: sim.Substream("validation.jackson.lb"),
+		})
+		b.AddProcessor(model.ProcessorConfig{
+			Name: "app_srv", Budget: 4, ServiceRate: 1.0 / 30.0,
+			ServiceSrc: sim.Substream("validation.jackson.app"),
+			Route:      model.RouteProbabilistic,
+			RouteSrc:   sim.Substream("validation.jackson.route"),
+			ExitWeight: 0.3,
+		})
+		b.AddProcessor(model.ProcessorConfig{
+			Name: "db_srv", Budget: 1, ServiceRate: 1.0 / 20.0,
+			ServiceSrc: sim.Substream("validation.jackson.db"),
+		})
+		b.Feed(b.Queue("lb"), b.Processor("lb_srv"))
+		b.Connect(b.Processor("lb_srv"), b.Queue("app"), nil)
+		b.Feed(b.Queue("app"), b.Processor("app_srv"))
+		b.ConnectWeighted(b.Processor("app_srv"), b.Queue("db"), nil, 0.7)
+		b.Feed(b.Queue("db"), b.Processor("db_srv"))
+		b.Connect(b.Processor("db_srv"), b.Queue("app"), nil)
+		b.SetEnd(cfg.horizon)
+
+		lbQ, appQ, dbQ := b.Queue("lb"), b.Queue("app"), b.Queue("db")
+		lb, app, db := b.Processor("lb_srv"), b.Processor("app_srv"), b.Processor("db_srv")
+		lbLen := &experiment.WarmupMean{WarmupMs: cfg.warmup}
+		appLen := &experiment.WarmupMean{WarmupMs: cfg.warmup}
+		dbLen := &experiment.WarmupMean{WarmupMs: cfg.warmup}
+		queueLen := &experiment.WarmupMean{WarmupMs: cfg.warmup}
+		systemLen := &experiment.WarmupMean{WarmupMs: cfg.warmup}
+		var sojournSum float64
+		var sojournN int64
+		var exitedAtWarmup uint64
+		sampledWarmup := false
+
+		app.OnExit(func(task model.Task, at core.SimTime) {
+			if at.Int64() >= cfg.warmup {
+				sojournSum += float64(at.Int64() - task.BornMs)
+				sojournN++
+			}
+		})
+		b.AddHook(func(now core.SimTime) {
+			if !sampledWarmup && now.Int64() >= cfg.warmup {
+				exitedAtWarmup = app.Exited()
+				sampledWarmup = true
+			}
+			lq := float64(lbQ.Len() + lb.InputLen())
+			aq := float64(appQ.Len() + app.InputLen())
+			dq := float64(dbQ.Len() + db.InputLen())
+			lbLen.Observe(now.Int64(), lq)
+			appLen.Observe(now.Int64(), aq)
+			dbLen.Observe(now.Int64(), dq)
+			queueLen.Observe(now.Int64(), lq+aq+dq)
+			systemLen.Observe(now.Int64(), lq+aq+dq+
+				float64(lb.InFlight()+app.InFlight()+db.InFlight()))
+		})
+
+		src := model.NewPoissonSource(sim, model.ArrivalConfig{
+			Queue: lbQ,
+			EndMs: cfg.horizon,
+			Name:  "validation.jackson.arrivals",
+		}, 0.008)
+		src.Start()
+
+		topo, err := b.Build()
+		if err != nil {
+			return nil, err
+		}
+		topo.Run()
+
+		meanSojourn := sojournSum / float64(sojournN)
+		throughput := float64(app.Exited()-exitedAtWarmup) / float64(cfg.horizon-cfg.warmup)
+		return map[string]float64{
+			"lb_queue_len":    lbLen.Mean(),
+			"app_queue_len":   appLen.Mean(),
+			"db_queue_len":    dbLen.Mean(),
+			"mean_queue_len":  queueLen.Mean(),
+			"mean_system_len": systemLen.Mean(),
+			"mean_sojourn_ms": meanSojourn,
+			"throughput":      throughput,
 		}, nil
 	}
 }
