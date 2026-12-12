@@ -186,9 +186,33 @@ func (b *TopologyBuilder) Network(name string) *Network {
 }
 
 // Connect wires a processor's output edge to a downstream queue,
-// optionally through a Network (nil = direct zero-cost edge).
+// optionally through a Network (nil = direct zero-cost edge). The edge is a
+// broadcast edge, the default routing mode.
 func (b *TopologyBuilder) Connect(proc *Processor, q *TaskQueue, net *Network) *TopologyBuilder {
 	proc.AddOutput(q, net)
+	return b
+}
+
+// ConnectWeighted wires a probabilistic output edge with the given weight.
+// The processor must be configured with Route: RouteProbabilistic, and all
+// of its edges must be weighted; Build rejects a mixture. Edges are selected
+// in the order they were connected, with ExitWeight last.
+func (b *TopologyBuilder) ConnectWeighted(proc *Processor, q *TaskQueue, net *Network, weight float64) *TopologyBuilder {
+	if proc == nil {
+		panic("model: ConnectWeighted requires a non-nil processor")
+	}
+	proc.addOutput(q, net, RouteProbabilistic, weight, 0)
+	return b
+}
+
+// ConnectClass wires a class-routing output edge. The processor must be
+// configured with Route: RouteByClass; Build rejects a mixture and duplicate
+// classes. A task whose class has no edge exits the network.
+func (b *TopologyBuilder) ConnectClass(proc *Processor, q *TaskQueue, net *Network, class TaskClass) *TopologyBuilder {
+	if proc == nil {
+		panic("model: ConnectClass requires a non-nil processor")
+	}
+	proc.addOutput(q, net, RouteByClass, 0, class)
 	return b
 }
 
@@ -469,6 +493,13 @@ func (b *TopologyBuilder) buildRecursive(parentPath string) (*Topology, error) {
 		}
 		if child.endSet {
 			panic("model: child " + childName + " has custom end; only root may set end (AD-1)")
+		}
+	}
+	// Validate routing before building children so a configuration error
+	// is returned (not panicked) and names the offending processor.
+	for _, name := range sortedNames(b.processors) {
+		if err := b.processors[name].validateRoute(); err != nil {
+			return nil, err
 		}
 	}
 	// Update substream prefix for own queues (constructor-only, AD-4).
