@@ -27,7 +27,7 @@ queuesim covers classical queueing networks and simulation. Other tools go furth
 
 - **[JMT](https://jmt.sourceforge.net/)** (Java Modelling Tools) has a graphical editor, many more exact and approximate solvers, fork-join and finite-capacity regions. Use it if you want a GUI or a solver queuesim lacks.
 - **[PRISM](https://www.prismmodelchecker.org/)** checks temporal-logic properties of Markov models. Use it for questions like "the probability the queue overflows within 10 s", which a steady-state backend can't answer.
-- **[godes](https://github.com/agoussia/godes)** is a general discrete-event simulation library for Go. Use it to simulate processes that aren't queueing networks. queuesim's engine is derived from it.
+- **[godes](https://github.com/agoussia/godes)** is a general discrete-event simulation library for Go. Use it to simulate processes that aren't queueing networks.
 - **[SimPy](https://simpy.readthedocs.io/)** is the same idea in Python.
 
 queuesim's distinguishing features are the single spec read by several backends, the automatic cross-checks, and refusals that name the feature a backend can't handle. Its [known limits](trust/limits/) page lists what it doesn't do.

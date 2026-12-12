@@ -22,7 +22,7 @@ A backend reads a resolved spec and returns either an answer or a list of refusa
 | PS | yes | one server | one server | one server | no |
 | Priority (preemptive) | no | no | no | one server, exponential | no |
 | LCFS-PR | yes | no | no | no | no |
-| Finite capacity | no | no | no | stations only open classes visit | stations only open classes visit, or whose capacity covers every closed task |
+| Finite capacity | no | no | no | stations only open classes visit | stations only open classes visit, or only closed classes whose total population fits the capacity |
 
 "Means only" means the backend accepts the spec but its answer depends only on mean service times, as operational bounds do.
 

@@ -13,7 +13,7 @@ Requests arrive at a load balancer `lb` at 8 per second. The balancer forwards e
 
 {{< spec "examples/web-tier" >}}
 
-Every number can be a literal or a `"$name"` reference to `parameters`. The time unit is milliseconds, so the arrival rate 0.008 per ms is 8 per second. Routing is a probability row for each place a request can be: `source` is where arrivals enter, and `sink` is leaving the network. [The spec reference](../../specs/) covers every field.
+Most numbers can be a literal or a `"$name"` reference to `parameters`; the Erlang `k` and `priority` values must be literal integers. The time unit is milliseconds, so the arrival rate 0.008 per ms is 8 per second. Routing is a probability row for each place a request can be: `source` is where arrivals enter, and `sink` is leaving the network. [The spec reference](../../specs/) covers every field.
 
 ## Solve it
 
