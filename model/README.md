@@ -32,8 +32,11 @@ Two mental models matter before you write anything:
 A `Task` is a unit of work flowing through the model: `{ID, Attempt, Class,
 BornMs}`. A model is a graph of named components that receive, buffer,
 transform, drop, delay, and forward `Task`s — driven by a **pump** that
-advances simulated time in fixed ticks. There are no goroutines, no locks,
-and no wall-clock reads on a simulation path.
+samples on fixed ticks and advances simulated time through scheduled events.
+Service dispatch is exact-time: a completion starts the next buffered task
+immediately, and a direct queue handoff starts the downstream processor
+immediately. There are no goroutines, no locks, and no wall-clock reads on a
+simulation path.
 
 Two levels of use:
 
@@ -211,7 +214,9 @@ bit-identical**.
 If you write a model, these are non-negotiable:
 
 1. **Single-goroutine, pump-driven.** The `System`/`Topology` owns the pump;
-   write no goroutines, channels, or locks on a simulation path.
+   service dispatch is exact-time (a completion starts the next task at
+   once), while hooks sample on pump ticks. Write no goroutines, channels, or
+   locks on a simulation path.
 2. **No wall-clock.** `time.Now` is forbidden on simulation paths. Time is
    sim time, advanced by the pump and scheduled events.
 3. **No map iteration.** Services, queues, and workers are iterated in sorted
@@ -265,8 +270,9 @@ Fault injection is first-class. Two idioms:
   (see the `contract_test.go` file:line pins in `models/temporal`) and
   document the divergences — not to copy every config value.
 - **Large-scale, sub-millisecond fidelity.** Sim time is integer
-  milliseconds; the pump cadence is your time granularity. Sub-ms effects
-  are out of scope.
+  milliseconds. Dispatch is exact at whole-millisecond event times; the pump
+  cadence controls hook sampling and the delivery of future-dated queue and
+  network work. Sub-ms effects are out of scope.
 - **Hand-maintained observability.** If you find yourself registering dummy
   nodes for the schematic or hand-listing metrics, you are fighting the
   library — derive from the real built graph instead.

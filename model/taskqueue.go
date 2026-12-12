@@ -82,9 +82,10 @@ type queuedTask struct {
 	enqueuedMs int64
 }
 
-// TaskQueue is a buffered FIFO delivery queue driven by the DrainToTick
-// pump contract: tasks are buffered by Add/AddAt with an
-// absolute due time and delivered by DrainToTick once the pump reaches it.
+// TaskQueue is a buffered FIFO delivery queue. Add/AddAt buffer a task with
+// an absolute due time. A queue that feeds a processor is drained
+// immediately when a due task arrives, so service starts at the arrival
+// instant; the pump drains all other due work at its boundaries.
 //
 // Fault semantics: the drop-rate decision is
 // evaluated AT DRAIN TIME, in FIFO order, drawing from a per-queue
@@ -117,6 +118,12 @@ type TaskQueue struct {
 	// builder.
 	parked  []*parkedWorker
 	nextPID uint64
+
+	// wake, when set by the owning topology, delivers tasks that are due at
+	// the current sim time to the processors this queue feeds and starts
+	// their service immediately. It is nil for queues the pump alone drains
+	// (out-ports, worker queues, and unbuilt queues).
+	wake func(core.SimTime)
 
 	rejected uint64 // capacity rejects at Add/AddAt
 	dropped  uint64 // drain-time fault drops
@@ -255,6 +262,8 @@ func (q *TaskQueue) AddSync(t Task) (syncMatched, accepted bool) {
 // AddAt buffers a task for delivery at the absolute sim time atMs. Returns
 // false when the queue is at capacity (the add is rejected and counted).
 // An atMs at or before the current sim time is delivered at the next drain.
+// For a queue that feeds a processor, that drain is immediate, so service
+// starts at the current simulated time. A future atMs waits for the pump.
 func (q *TaskQueue) AddAt(t Task, atMs core.SimTime) bool {
 	if q.cfg.Capacity > 0 && len(q.items) >= q.cfg.Capacity {
 		q.rejected++
@@ -264,8 +273,18 @@ func (q *TaskQueue) AddAt(t Task, atMs core.SimTime) bool {
 	if atMs < q.minAt {
 		q.minAt = atMs
 	}
+	if q.wake != nil {
+		if now := q.sim.Now(); atMs <= now {
+			q.wake(now)
+		}
+	}
 	return true
 }
+
+// setWake installs the topology's immediate-delivery hook. The hook drains
+// due tasks at now, feeds them to the queue's processors in registration
+// order, and starts service at now.
+func (q *TaskQueue) setWake(fn func(core.SimTime)) { q.wake = fn }
 
 // SetDropRate sets the drain-time fault drop probability, clamped to
 // [0,1]. A rate > 0 creates the queue's drop substream; a rate of 0

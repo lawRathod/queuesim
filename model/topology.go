@@ -527,7 +527,43 @@ func (b *TopologyBuilder) buildRecursive(parentPath string) (*Topology, error) {
 	for _, childTopo := range builtChildren {
 		childTopo.parent = topo
 	}
+	topo.bindImmediateDispatch()
 	return topo, nil
+}
+
+// bindImmediateDispatch arms every queue that feeds processors with an
+// exact-time wake hook: adding a due task drains the queue into its
+// processors and starts service at the arrival instant instead of waiting
+// for the next pump boundary. The hook is omitted where the pump owns the
+// delivery path (out-ports and worker queues). Queues and processors are
+// visited in sorted-name and registration order, so the order is
+// deterministic.
+func (t *Topology) bindImmediateDispatch() {
+	for _, name := range sortedNames(t.queueProcs) {
+		q := t.queues[name]
+		if q == nil {
+			continue
+		}
+		if _, isOut := t.outPorts[name]; isOut {
+			continue
+		}
+		if t.workerQueue(name) {
+			continue
+		}
+		procs := append([]*Processor(nil), t.queueProcs[name]...)
+		q.setWake(func(now core.SimTime) {
+			delivered, _, _ := q.DrainToTick(now)
+			if len(delivered) == 0 {
+				return
+			}
+			for _, p := range procs {
+				p.Enqueue(delivered)
+			}
+			for _, p := range procs {
+				p.Tick(now)
+			}
+		})
+	}
 }
 
 func (b *TopologyBuilder) checkSim() {
@@ -585,16 +621,34 @@ func (t *Topology) Run() {
 }
 
 // pump drains every queue and network to now, ticks processors, applies
-// vector knobs, and self-reschedules until end.
+// vector knobs, and self-reschedules until end. At the final tick it
+// disarms exact-time dispatch (queue wake hooks and completion dispatch) so
+// the tail behaves as it did when only the pump could start work: in-flight
+// events finish, but no new service starts past the horizon.
 func (t *Topology) pump(end int64) {
 	now := t.sim.Now()
 	t.pumpNode(now, end)
 	if now.Int64() >= end {
+		t.disarmExactDispatch()
 		return
 	}
 	t.sim.ScheduleIn(t.pumpMs, func(s *core.Simulation) {
 		t.pump(end)
 	})
+}
+
+// disarmExactDispatch stops exact-time dispatch at the horizon. Recurses into
+// children in sorted order; no simulation decisions depend on it.
+func (t *Topology) disarmExactDispatch() {
+	for _, q := range t.sortedQueues() {
+		q.wake = nil
+	}
+	for _, p := range t.sortedProcessors() {
+		p.exactDispatch = false
+	}
+	for _, name := range sortedNames(t.children) {
+		t.children[name].disarmExactDispatch()
+	}
 }
 
 // pumpNode is the recursive per-level drain. Order per level: injectors and

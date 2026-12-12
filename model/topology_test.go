@@ -139,6 +139,50 @@ func TestTopologyBuilderNetworkEdge(t *testing.T) {
 	}
 }
 
+// TestTopologyExactTimeDispatch pins the exact-time dispatch contract: a
+// completion starts the next buffered task at the same simulated instant,
+// and a direct output queue starts its downstream processor at that instant
+// too, even when the pump cadence is much coarser. With a 7 ms pump, a pump-
+// driven model would start the first task at 7 and each later one a tick
+// late; exact dispatch starts them at 0, 5 and 10.
+func TestTopologyExactTimeDispatch(t *testing.T) {
+	sim, err := core.NewSimulation(11, core.FIFOPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := NewTopologyBuilder(sim)
+	b.AddQueue("in", 0)
+	b.AddQueue("mid", 0)
+	b.AddQueue("out", 0)
+	b.AddProcessor(ProcessorConfig{Name: "a", Budget: 1, ServiceMs: 5})
+	b.AddProcessor(ProcessorConfig{Name: "b", Budget: 1, ServiceMs: 5})
+	b.Feed(b.Queue("in"), b.Processor("a"))
+	b.Connect(b.Processor("a"), b.Queue("mid"), nil)
+	b.Feed(b.Queue("mid"), b.Processor("b"))
+	b.Connect(b.Processor("b"), b.Queue("out"), nil)
+	b.SetPump(7)
+	b.SetEnd(100)
+	topo, err := b.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var aDone, bDone []int64
+	topo.Processor("a").OnComplete(func(task Task, at core.SimTime) { aDone = append(aDone, at.Int64()) })
+	topo.Processor("b").OnComplete(func(task Task, at core.SimTime) { bDone = append(bDone, at.Int64()) })
+	topo.Queue("in").Add(Task{ID: 1})
+	topo.Queue("in").Add(Task{ID: 2})
+	topo.Run()
+
+	wantA := []int64{5, 10}
+	wantB := []int64{10, 15}
+	if len(aDone) != len(wantA) || aDone[0] != wantA[0] || aDone[1] != wantA[1] {
+		t.Fatalf("A completions = %v, want %v", aDone, wantA)
+	}
+	if len(bDone) != len(wantB) || bDone[0] != wantB[0] || bDone[1] != wantB[1] {
+		t.Fatalf("B completions = %v, want %v", bDone, wantB)
+	}
+}
+
 func TestTopologyBuilderPanics(t *testing.T) {
 	sim, err := core.NewSimulation(4, core.FIFOPolicy{})
 	if err != nil {

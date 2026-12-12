@@ -32,7 +32,9 @@ type ProcessorConfig struct {
 // Processor is a deterministic service-stage component: input buffer,
 // bounded in-flight budget, fixed or sampled service time, and output
 // edges (each optionally carrying a Network). The topology's pump feeds
-// the input buffer and calls tick; completion forwards tasks to outputs.
+// the input buffer and calls tick; a completion starts the next buffered
+// task at the same instant, and an output edge to a direct queue starts
+// downstream service at that instant too.
 type Processor struct {
 	sim      *core.Simulation
 	cfg      ProcessorConfig
@@ -41,6 +43,10 @@ type Processor struct {
 	inflight int
 	served   uint64
 	dropped  uint64
+	// exactDispatch, when true, starts the next buffered task from complete
+	// at the completion instant. The topology disables it at the horizon so
+	// the tail does not start services past the run window.
+	exactDispatch bool
 	// onComplete runs once per completed service with the task and its
 	// completion time, before the task is forwarded downstream.
 	onComplete []func(Task, core.SimTime)
@@ -71,7 +77,7 @@ func NewProcessor(sim *core.Simulation, cfg ProcessorConfig) *Processor {
 	if cfg.ServiceRate > 0 && cfg.ServiceSrc == nil {
 		panic("model: NewProcessor requires ServiceSrc when ServiceRate > 0")
 	}
-	return &Processor{sim: sim, cfg: cfg}
+	return &Processor{sim: sim, cfg: cfg, exactDispatch: true}
 }
 
 // Name returns the processor name.
@@ -115,8 +121,9 @@ func (p *Processor) AddOutput(dst *TaskQueue, net *Network) {
 	p.outputs = append(p.outputs, &ProcessorOut{dst: dst, net: net})
 }
 
-// Enqueue buffers delivered tasks into the processor's input (called by
-// the topology pump). Deterministic: appended in call order.
+// Enqueue buffers delivered tasks into the processor's input (called by the
+// topology's delivery paths: the pump and a queue's exact-time wake hook).
+// Deterministic: appended in call order.
 func (p *Processor) Enqueue(tasks []Task) {
 	p.input = append(p.input, tasks...)
 }
@@ -124,7 +131,12 @@ func (p *Processor) Enqueue(tasks []Task) {
 // Tick is called by the pump at each boundary: it dispatches up to the
 // in-flight budget, scheduling each service completion. Deterministic:
 // input FIFO order, no RNG draws beyond the optional service-time sample.
-func (p *Processor) Tick(now core.SimTime) {
+func (p *Processor) Tick(now core.SimTime) { p.dispatch(now) }
+
+// dispatch starts buffered tasks up to the in-flight budget. It runs from
+// Tick at pump boundaries and from complete when a service frees a slot, so
+// a queued task starts at the exact simulated time a server becomes free.
+func (p *Processor) dispatch(now core.SimTime) {
 	for p.cfg.Budget == 0 || p.inflight < p.cfg.Budget {
 		if len(p.input) == 0 {
 			break
@@ -148,8 +160,10 @@ func (p *Processor) Tick(now core.SimTime) {
 }
 
 // complete finalizes one service: decrements in-flight, notifies completion
-// observers, and forwards the task through every output edge (through the
-// edge's network when set).
+// observers, forwards the task through every output edge (through the edge's
+// network when set), then starts the next buffered task at the same
+// simulated time. A direct output queue starts its downstream service at
+// this instant too, through the queue's wake hook.
 func (p *Processor) complete(task Task) {
 	now := p.sim.Now()
 	p.inflight--
@@ -165,5 +179,8 @@ func (p *Processor) complete(task Task) {
 			continue
 		}
 		out.dst.AddAt(task, now)
+	}
+	if p.exactDispatch {
+		p.dispatch(now)
 	}
 }

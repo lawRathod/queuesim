@@ -319,10 +319,11 @@ func TestSystemProcessorLoadAndSojournMetrics(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing automatic sojourn histogram:\n%s", res.Digest)
 	}
-	// The first batch completes at t=3 and the second at t=5 (BornMs 0),
-	// so the mean is 4.
-	if h.Count != 4 || h.MaxMs != 5 || h.MeanMs != 4 {
-		t.Fatalf("sojourn = %+v, want count 4 max 5 mean 4", h)
+	// Both tasks are seeded at t=0 and start immediately (exact-time
+	// dispatch), so the first batch completes at t=2 and the second at
+	// t=4; the mean is 3.
+	if h.Count != 4 || h.MaxMs != 4 || h.MeanMs != 3 {
+		t.Fatalf("sojourn = %+v, want count 4 max 4 mean 3", h)
 	}
 }
 

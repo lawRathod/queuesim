@@ -91,5 +91,5 @@ func ExampleRun() {
 	}
 	fmt.Printf("mean queue length %.3f, 95%% CI [%.3f, %.3f], theory %.2f\n", m.Mean, m.CILow, m.CIHigh, theory)
 
-	// Output: mean queue length 3.473, 95% CI [3.057, 3.888], theory 3.20
+	// Output: mean queue length 3.472, 95% CI [3.057, 3.887], theory 3.20
 }
