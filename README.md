@@ -1,40 +1,87 @@
 # queuesim
 
-**Watch a queue network think.**
+**Declare a queueing network once. Solve it five ways.**
 
-`queuesim` turns two real distributed-systems designs into deterministic,
-interactive simulations: **Temporal's matching + history machinery** and a
-**Tasqueue worker pool**. There is no cluster, no Docker, and no wall clock —
-a seeded event loop advances simulated milliseconds, and a web dashboard lets
-you watch every queue, turn every knob, and replay any run bit-for-bit.
+queuesim analyzes queueing networks. You write a model as a JSON spec, and
+`queuesim analyze` solves it with operational bounds, Jackson networks, exact
+MVA, a continuous-time Markov chain and a deterministic simulator. It prints
+the answers side by side and flags any pair that disagrees. A backend that
+can't solve a model names the station or class that stops it.
 
-![queuesim dashboard](docs/screenshot.png)
+**Documentation: <https://lawrathod.github.io/queuesim/>**
 
 ## Quick start
 
 Requires Go 1.25 or newer.
 
 ```bash
-git clone https://github.com/lawRathod/queuesim
-cd queuesim
-go run ./cmd/queuesim serve -open
-# or, once you trust it:
-go install github.com/lawRathod/queuesim/cmd/queuesim@latest && queuesim serve -open
+go install github.com/lawRathod/queuesim/cmd/queuesim@latest
+git clone https://github.com/lawRathod/queuesim && cd queuesim
+queuesim analyze examples/specs/web-tier.json -truncation 30
 ```
 
-The dashboard starts on <http://localhost:8080>. Everything it needs is
-embedded in the binary: no npm, no CDN, no network access.
+```text
+station  class  measure        bounds (bound)      jackson (exact)  ctmc (exact)  simulate (estimate)
+db       all    utilization    0.373333            0.373333         0.373333      0.37442 ±0.0027875
+network  req    response_time  [156.667, ∞]        185.637          185.637       186.15 ±1.12807
+network  req    throughput     [0.008, 0.0214286]  0.008            0.008         0.00800633 ±4.51103e-05
 
-Prefer the terminal?
+cross-checks: 57 comparisons, 0 flagged
+```
+
+[Your first model](https://lawrathod.github.io/queuesim/docs/start/first-model/)
+walks through this spec and its output.
+
+## Five backends, one spec
+
+A spec lists classes, stations, service distributions and routing, with
+`"$name"` parameters you can override from the command line:
+
+```sh
+queuesim analyze examples/specs/central-server.json -set users=40
+queuesim analyze examples/specs/mm1k.json -backends ctmc,simulate -json
+```
+
+| Backend | Answer | Covers |
+|---|---|---|
+| `bounds` | intervals | open networks, or one closed class; any service distribution |
+| `jackson` | exact | open product-form networks (FCFS exponential, PS, delay) |
+| `mva` | exact | closed product-form networks: multiclass, or multi-server with one class |
+| `ctmc` | exact | small models with Erlang or hyperexponential service, capacities at open-class stations, priority, and multiclass FCFS; open models need `-truncation` |
+| `simulate` | 95% CI | FCFS networks with any distribution, via the simulator |
+
+A backend that can't solve a spec says which station or class stops it. An
+exact answer must match other exact answers, fall inside bounds, and fall
+inside the simulation's confidence interval. About one exact-against-simulation
+comparison in twenty misses by chance, so the report gives the number of
+comparisons beside the flags, and the command exits 1 when any are flagged.
+Raise `-confidence` (for example to 0.999) when comparing many measures.
+Simulation's default horizon is capped at 1,000,000 ms; pass `-horizon` for
+tighter intervals. [examples/specs](examples/specs) has specs to start from,
+and the [backend guide](https://lawrathod.github.io/queuesim/docs/backends/)
+says which backend accepts what.
+
+## Beyond specs: the Go library and the dashboard
+
+Retries, polling, fan-out, timeouts and replayed traces don't fit a spec.
+For those, queuesim is a Go library for deterministic queue-network
+simulation, with replications, confidence intervals and CSV export. See the
+[Go library docs](https://lawrathod.github.io/queuesim/docs/library/) and the
+programs in [examples/](examples/).
+
+The library ships with two case studies, **Temporal's matching and history
+machinery** and a **Tasqueue worker pool**, and an interactive dashboard that
+plays them back:
 
 ```bash
-go run ./cmd/queuesim list
-go run ./cmd/queuesim run -scenario throttle
-go run ./cmd/queuesim run -scenario retry-storm -set retry_max_attempts=8
-go run ./cmd/queuesim export -scenario outage -o trace.json
+queuesim serve -open      # the dashboard on http://localhost:8080
+queuesim list             # the fifteen scenarios
+queuesim run -scenario retry-storm -set retry_max_attempts=8
 ```
 
-## What you can do
+![queuesim dashboard](docs/screenshot.png)
+
+### What the dashboard does
 
 - **Pick a scenario.** Fifteen curated experiments show healthy behaviour,
   retry amplification, worker bottlenecks, outages, fan-out, chains, groups,
@@ -58,7 +105,7 @@ go run ./cmd/queuesim export -scenario outage -o trace.json
   lines show what changed. The **Copy CLI** button turns the same experiment
   into a command you can rerun in a terminal.
 
-### The timeline, up close
+#### The timeline, up close
 
 ![timeline with observations and a hover tooltip](docs/screenshot-timeline.png)
 
@@ -66,24 +113,7 @@ The observations are rule-derived from the same trace you can download; the
 tooltip and the click-to-scrub cursor make the trace an instrument rather than
 a picture.
 
-## Why determinism is the point
-
-Randomness in a queueing simulation is usually a debugging tax: a surprising
-result may be a bug or may be the seed. Here the simulation is single-goroutine,
-pump-driven, and all randomness comes from named, seeded streams. The same
-configuration and seed produce the same events in the same order, and the same
-monitor digest. Results become reproducible experiments:
-
-```
-seed 42, dispatch_rate=5  →  digest counters[5]{...} gauges[11]{...}
-seed 42, dispatch_rate=5  →  digest counters[5]{...} gauges[11]{...}   ✓ identical
-seed 43, dispatch_rate=5  →  digest counters[5]{...} gauges[11]{...}   different world
-```
-
-That is also why the UI can animate freely: sampling the model is a pure read,
-so attaching the visualization hook does not move the trace.
-
-## Scenarios
+### Scenarios
 
 | Temporal | What it shows |
 |---|---|
@@ -106,11 +136,35 @@ so attaching the visualization hook does not move the trace.
 | Poison pill | Every attempt fails; OnError spawns cleanup work |
 | Scheduled arrivals | Periodic bursts: saw-tooth backlog between ticks |
 
+## Why determinism matters
+
+Randomness in a queueing simulation is usually a debugging tax: a surprising
+result may be a bug or may be the seed. Here the simulation is single-goroutine,
+pump-driven, and all randomness comes from named, seeded streams. The same
+configuration and seed produce the same events in the same order, and the same
+monitor digest. Results become reproducible experiments:
+
+```
+seed 42, dispatch_rate=5  →  digest counters[5]{...} gauges[11]{...}
+seed 42, dispatch_rate=5  →  digest counters[5]{...} gauges[11]{...}   ✓ identical
+seed 43, dispatch_rate=5  →  digest counters[5]{...} gauges[11]{...}   different world
+```
+
+That is also why the UI can animate freely: sampling the model is a pure read,
+so attaching the visualization hook does not move the trace.
+
 ## How it is built
 
 ```
 cmd/queuesim        CLI entry point
-cli/                CLI: serve, list, run, export
+cli/                CLI: analyze, serve, list, run, export
+spec/               declarative specs: types, Resolve, backend contract
+spec/analyze        runs backends on a spec and cross-checks them
+spec/simulate       compiles a spec into a simulation
+analytic/           bounds, Jackson and MVA backends
+ctmc/               CTMC solver and backend
+experiment/         replications, confidence intervals, CSV export
+validation/         spec files checked against every backend in CI
 lab/                public scenario registry, run orchestration, JSON traces
 internal/webui      HTTP API + embedded frontend (vanilla JS, no build step)
 model/              modeling library: TaskQueue, Processor, Worker, Network, System
@@ -125,11 +179,10 @@ derives per-second rates, and returns one JSON document containing the trace,
 summary metrics, observations, percentiles, annotations, and digest. The server keeps no
 state: every response is the artifact.
 
-See [docs/architecture.md](docs/architecture.md) for the data flow,
-determinism contract, and how to add a scenario, and
-[docs/models.md](docs/models.md) for the mechanics each model reproduces.
-For a runnable modeling cookbook, see [docs/modeling.md](docs/modeling.md) and
-the four programs in [examples/](examples/).
+See [docs/architecture.md](docs/architecture.md) for the data flow and the
+determinism contract. The docs site's
+[case studies](https://lawrathod.github.io/queuesim/docs/library/) describe the
+mechanics each model reproduces.
 
 ## Bring your own model
 
@@ -147,40 +200,10 @@ func main() {
 
 [examples/custom-scenario](examples/custom-scenario/README.md) is the complete
 worked example: an M/M/c queue with retries, its knobs and charts, and a
-deterministic digest. [docs/modeling.md](docs/modeling.md) is the cookbook for
+deterministic digest. The
+[Go library docs](https://lawrathod.github.io/queuesim/docs/library/) cover
 the model-building side, with [examples/](examples/) covering M/M/1, M/M/c,
 a Jackson tandem, and machine repair.
-
-## Declare a queueing network once, analyze it five ways
-
-A queueing network can also be a JSON spec: classes, stations, service
-distributions, and routing, with `"$name"` parameters you can override.
-`queuesim analyze` runs every backend that accepts the spec, prints their
-answers side by side, and flags any pair that disagrees:
-
-```sh
-go run ./cmd/queuesim analyze examples/specs/web-tier.json
-go run ./cmd/queuesim analyze examples/specs/central-server.json -set users=40
-go run ./cmd/queuesim analyze examples/specs/mm1k.json -backends ctmc,simulate -json
-```
-
-| Backend | Answer | Covers |
-|---|---|---|
-| `bounds` | intervals | open networks, or one closed class; any service distribution |
-| `jackson` | exact | open product-form networks (FCFS exponential, PS, delay) |
-| `mva` | exact | closed product-form networks: multiclass, or multi-server with one class |
-| `ctmc` | exact | small models with Erlang or hyperexponential service, capacities, priority, and multiclass FCFS; open models need `-truncation` |
-| `simulate` | 95% CI | FCFS networks with any distribution, via the simulator |
-
-A backend that can't solve a spec says which station or class stops it. An
-exact answer must match other exact answers, fall inside bounds, and fall
-inside the simulation's confidence interval. About one exact-against-simulation
-comparison in twenty misses by chance, so the report gives the number of
-comparisons beside the flags, and the command exits 1 when any are flagged.
-Raise `-confidence` (for example to 0.999) when comparing many measures.
-Simulation's default horizon is capped at 1,000,000 ms; pass `-horizon` for
-tighter intervals. [examples/specs](examples/specs) has four specs to start
-from.
 
 ## API
 
