@@ -23,6 +23,7 @@ func analyzeCmd(args []string) {
 	only := fs.String("backends", "", "comma-separated backends to run (default: all)")
 	seed := fs.Int64("seed", 1, "simulation root seed")
 	reps := fs.Int("reps", 0, "simulation replications (default 30)")
+	confidence := fs.Float64("confidence", 0, "simulation confidence level (default 0.95); raise it when comparing many measures")
 	horizon := fs.Float64("horizon", 0, "simulation horizon in the spec's time unit (default: about 20,000 completions)")
 	warmup := fs.Float64("warmup", 0, "simulation warm-up in the spec's time unit (default: horizon/10)")
 	truncation := fs.Int("truncation", 0, "CTMC cap on tasks at each unbounded open station (default: refuse such specs)")
@@ -53,7 +54,7 @@ func analyzeCmd(args []string) {
 		fatal(err)
 	}
 	rep := analyze.Run(r, backends, spec.Options{
-		Seed: *seed, Replications: *reps, Horizon: *horizon, Warmup: *warmup,
+		Seed: *seed, Replications: *reps, Confidence: *confidence, Horizon: *horizon, Warmup: *warmup,
 		Truncation: *truncation, MaxStates: *maxStates,
 	}, *tol)
 

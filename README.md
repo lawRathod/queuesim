@@ -177,6 +177,7 @@ exact answer must match other exact answers, fall inside bounds, and fall
 inside the simulation's confidence interval. About one exact-against-simulation
 comparison in twenty misses by chance, so the report gives the number of
 comparisons beside the flags, and the command exits 1 when any are flagged.
+Raise `-confidence` (for example to 0.999) when comparing many measures.
 Simulation's default horizon is capped at 1,000,000 ms; pass `-horizon` for
 tighter intervals. [examples/specs](examples/specs) has four specs to start
 from.
