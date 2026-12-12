@@ -14,8 +14,8 @@
 //
 // The contract between the two halves is a project's honored set: every kind it
 // can inject, with the Role that says where. Check refuses a schedule naming
-// anything else (ADR-100: a kind a leg cannot honor must fail loudly, never
-// silently no-op).
+// anything else: a kind a leg cannot honor must fail loudly, never silently
+// no-op.
 package faults
 
 import (

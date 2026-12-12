@@ -17,7 +17,7 @@ import (
 // edges, and none of the deleted schematic ports may reappear. The
 // trustworthy architecture picture is DERIVED FROM RUNTIME CAPTURE
 // (Config.Capture → model/capture recorder → capture.Aggregate), keyed to
-// the component ↔ file:line table in the package doc / ADR-078.
+// the component ↔ file:line table in the package doc.
 func TestTemporalDotStructuralDebug(t *testing.T) {
 	render := func() string {
 		sys := BuildSystem(DefaultConfig())

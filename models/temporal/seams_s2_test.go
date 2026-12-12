@@ -9,11 +9,9 @@ import (
 	"github.com/lawRathod/queuesim/model/capture"
 )
 
-// S2 append-threshold seam tests (WP2; ADR-106:2; plan
-// 2026-09-07-four-grounded-performance-seams-phase1.md S2; ADR-103 — model
-// leg PARTIAL: reject-at-cap + escalation-backoff re-add are implemented
-// here; saturation claims belong to the C11 G0 gate on the bubble, never to
-// this leg).
+// S2 append-threshold seam tests: reject-at-cap + escalation-backoff re-add
+// are implemented here; saturation claims belong to the bubble, never to this
+// leg.
 //
 // Source pins (temporal submodule at ffddf6fdc — verified line-for-line):
 //   - constants.go:1161-1165  matching.outstandingTaskAppendsThreshold = 250

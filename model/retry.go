@@ -6,7 +6,7 @@ import (
 	"github.com/lawRathod/queuesim/godes/core"
 )
 
-// RetryController is the stateless retry-policy math (ADR-068): backoff =
+// RetryController is the stateless retry-policy math: backoff =
 // InitialIntervalMs * Coefficient^(attempt-1), clamped to
 // [min(initial, ceiling), ceiling], where ceiling is MaximumIntervalMs (or
 // the legacy 60000 when unset). It contains no RNG and no state — the
@@ -80,7 +80,7 @@ func (c RetryController) CanRetry(failedAttempt int32) bool {
 // Equality does NOT exceed: a retry landing exactly on the deadline is
 // still allowed.
 //
-// All arithmetic is saturating int64 (via core.SimTime, ADR-005): nowMs +
+// All arithmetic is saturating int64 (via core.SimTime): nowMs +
 // backoffMs clamps at math.MaxInt64 instead of wrapping, so an overflowing
 // sum exceeds every finite expiration. Negative nowMs/backoffMs saturate to
 // zero (non-negative time). A non-positive expirationMs means "no deadline"

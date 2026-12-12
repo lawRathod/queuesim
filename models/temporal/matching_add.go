@@ -7,21 +7,11 @@ import (
 	"github.com/lawRathod/queuesim/models/temporal/components/matcher"
 )
 
-// matching_add.go is the S2 seam home (append threshold): the add-boundary
-// region addWf/addAct/addActSpoolOnly/addActWithMode.
-// addWf attempts an add at the matching-wf boundary (AddWorkflowTask RPC):
-// sync-match first, then spool; capacity reject re-enters via the history
-// transfer queue. The spool/reject/drop counters are single-sourced from
-// the queue at finalize (finalizeStats) — only attempt counters are live.
-//
-// S2 (WP2, ADR-106:2; model leg PARTIAL per ADR-103:2 — see the plan's S2
-// section): when cfg.AppendThreshold > 0, an add whose destination queue's
-// append occupancy is at/over the cap is shed with ResourceExhausted
-// semantics — the server's full task-writer channel (task_writer.go:103-121)
-// — and re-enters history on the resource-exhausted ESCALATION reschedule
-// (util.go:82-84; executable.go:776-805), never the transfer queue. The
-// shed/re-add helpers and per-task escalation state live at the bottom of
-// this file. 0 = off = today's exact behavior (zero RNG, byte-neutral).
+// matching_add.go holds the add-boundary region and the S2 append-threshold
+// seam. addWf attempts an add at the matching-wf boundary: sync-match first,
+// then spool; capacity reject re-enters via the history transfer queue. With
+// cfg.AppendThreshold > 0 an add over the cap is shed with ResourceExhausted
+// semantics and re-enters on the escalation reschedule (0 = off).
 func (rt *runtime) addWf(tk Task, atMs core.SimTime) {
 	rt.stats.AttemptedAdds++
 	if rt.s2AppendFull(rt.wfQ) {
@@ -195,10 +185,9 @@ func (rt *runtime) addActWithMode(tk Task, atMs core.SimTime, spoolOnly bool) {
 	rt.rec("history", "matching", "act_child", atMs.Int64(), tk)
 }
 
-// ---- S2 append-threshold seam (WP2; ADR-106:2; plan S2 section). The
-// model leg is PARTIAL by design (ADR-103:2, pre-registered): it carries
-// reject-at-cap + escalation-backoff re-add; it makes NO verdict claim —
-// saturation is decided by the C11 G0 gate on the bubble, not here. ----
+// ---- S2 append-threshold seam: reject-at-cap plus escalation-backoff
+// re-add. The model leg makes no verdict claim — saturation is decided on
+// the bubble, not here. ----
 
 // s2Key is the identity key of the S2 shed counter: task ID + attempt +
 // class. BornMs is deliberately excluded: an S2 shed reschedules the task
@@ -244,20 +233,11 @@ func s2State(rt *runtime) *appendSeamState {
 }
 
 // s2AppendFull reports whether the add's destination queue is at the append
-// cap (S2 reject-at-cap). cfg.AppendThreshold == 0 → always false (off =
-// today's exact behavior — the neutrality contract). Zero RNG, pure read.
-//
-// Partial-leg approximation (documented, not hidden — ADR-103:2): the
-// model has no R2 write→read hop for matching appends (ADR-104
-// unallocated; the C11 bubble carries the real writer), so the task-writer
-// channel occupancy the server bounds (task_writer.go:103-121) is carried
-// by the destination partition's resident backlog — tasks appended
-// (spooled) but not yet handed to a poller. The gate is a HARD boundary at
-// the add RPC: when the channel is full the RPC is refused wholesale — the
-// model cannot peek Add's internal sync verdict (parked pollers + dispatch
-// token state) before landing, so even a would-be sync-match is shed.
-// Over-shed relative to the real server (which sync-matches without the
-// writer); bounded by the seam being OFF at the zero default.
+// cap (cfg.AppendThreshold == 0 → always false, the neutrality contract). The
+// model has no R2 write→read hop, so the destination's resident backlog stands
+// in for the server's task-writer channel occupancy; the gate is a hard
+// boundary at the add RPC and may shed a would-be sync-match. Zero RNG, pure
+// read.
 func (rt *runtime) s2AppendFull(q *matcher.MatchQueue) bool {
 	return rt.cfg.AppendThreshold > 0 && q != nil && q.Len() >= rt.cfg.AppendThreshold
 }
@@ -282,8 +262,7 @@ func (rt *runtime) s2Reject(tk Task, atMs core.SimTime) {
 	// (ResourceExhausted / SYSTEM_OVERLOADED). The _re suffix keeps it
 	// distinct from the legacy capacity-reject kind (act_reject/wf_reject —
 	// dead today: persistence-backed queues never reject) — the model-side
-	// mirror of the bubble's ResourceExhaustedRejects code-split
-	// (ADR-103:1).
+	// mirror of the bubble's ResourceExhaustedRejects code-split.
 	kind := "act_reject_re"
 	if tk.Class != TaskActivity {
 		kind = "wf_reject_re"

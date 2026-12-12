@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// TestCoverageQueriesIndependentOfQuanta pins the ADR-112 semantics that
-// query count and quantum count are different things: many queries inside
-// one quantum increment Queries without growing QueriedQuant.
+// TestCoverageQueriesIndependentOfQuanta pins that query count and quantum
+// count are different things: many queries inside one quantum increment
+// Queries without growing QueriedQuant.
 func TestCoverageQueriesIndependentOfQuanta(t *testing.T) {
 	c := NewCoverage(100, 1000)
 	for i := 0; i < 7; i++ {

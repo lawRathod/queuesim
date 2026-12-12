@@ -20,11 +20,10 @@ type FrontierEvent struct {
 	TaskID      TaskID
 }
 
-// FIFOPolicy implements deterministic tie-breaking among same-time events.
-// Ordering: ComponentID, then TaskID, then Seq (tertiary, for events sharing
-// a key — e.g. chain re-schedules). Seq reflects lock-acquisition order for
-// concurrent schedulers, so it is NEVER the primary key (ADR-058 Layer 2);
-// concurrent same-time schedulers must disambiguate via ComponentID/TaskID.
+// FIFOPolicy implements deterministic tie-breaking among same-time events:
+// ComponentID, then TaskID, then Seq as a tertiary tie-break for chain
+// re-schedules. Seq reflects lock-acquisition order for concurrent
+// schedulers, so it is never the primary key.
 type FIFOPolicy struct{}
 
 func (FIFOPolicy) Choose(at SimTime, frontier []FrontierEvent) int {
@@ -70,9 +69,9 @@ type Metadata struct {
 	Seed uint64
 }
 
-// Simulation is the minimal deterministic core engine loop for Phase 1.
-// Thread-safe (ADR-058 Layer 1): all sim ops lock s.mu; event handlers run
-// outside the lock (they may block on transport reads).
+// Simulation is the deterministic core engine loop. All sim ops lock s.mu;
+// event handlers run outside the lock because they may block on transport
+// reads.
 type Simulation struct {
 	mu             sync.Mutex
 	now            SimTime
@@ -120,14 +119,13 @@ func (s *Simulation) Now() SimTime {
 }
 
 // RNG returns the simulation-owned root random source. Draws are serialized
-// through the simulation mutex (ADR-058 Layer 1).
+// through the simulation mutex.
 func (s *Simulation) RNG() RNG {
 	return &lockedRNG{mu: &s.mu, inner: s.root}
 }
 
 // Substream returns a deterministic, stable-named substream RNG. Draws are
-// serialized through the simulation mutex; draw ORDER remains caller-
-// dependent (fixed in Layer 3, ADR-058).
+// serialized through the simulation mutex; draw order is caller-dependent.
 func (s *Simulation) Substream(name string) RNG {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -148,8 +146,6 @@ func (s *Simulation) SetLogger(logger *slog.Logger) {
 
 // ScheduleAt schedules ev at absolute simulation time and returns a
 // TaskHandle that can be passed to Cancel. Negative at is normalized to zero.
-// Source-compatible: callers that previously ignored the return value
-// continue to compile (ADR-036).
 func (s *Simulation) ScheduleAt(at SimTime, ev Event) TaskHandle {
 	return s.ScheduleAtEx(at, ev, ScheduleOptions{})
 }
@@ -175,7 +171,7 @@ func (s *Simulation) ScheduleIn(delta int64, ev Event) TaskHandle {
 // TaskID: If zero, a new TaskID is minted from the scheduler's seq
 // counter. If non-zero, the caller asserts they own this ID (e.g., a
 // Retry chain re-using its parent's ID). Contract: at most one event
-// with a given TaskID may be in the heap at any time (ADR-044).
+// with a given TaskID may be in the heap at any time.
 func (s *Simulation) ScheduleAtEx(at SimTime, ev Event, opts ScheduleOptions) TaskHandle {
 	if ev == nil {
 		return TaskHandle{}
@@ -224,10 +220,8 @@ func (s *Simulation) ScheduleInEx(delta int64, ev Event, opts ScheduleOptions) T
 }
 
 // popNextCancelable pops the next non-cancelled event from the queue,
-// skipping events scheduled after maxAt. The maxAt parameter prevents
-// cancelled events from causing the pop loop to overshoot the target
-// time (see ADR-044 and the TestRunUntilDoesNotAdvanceBeyondTarget test).
-// Caller must hold s.mu (ADR-058 Layer 1).
+// skipping events scheduled after maxAt, so cancelled events never overshoot
+// the target time. Caller must hold s.mu.
 func (s *Simulation) popNextCancelable(maxAt SimTime) (scheduledEvent, bool) {
 	for {
 		peek, ok := s.queue.peek()
@@ -246,7 +240,7 @@ func (s *Simulation) popNextCancelable(maxAt SimTime) (scheduledEvent, bool) {
 // stepUntil executes at most one pending event with time <= maxAt.
 // Returns false when no eligible event exists. Queue work happens under
 // the lock in prepareStep; the handler runs OUTSIDE the lock (it may
-// block on transport reads; ADR-058 Layer 1).
+// block on transport reads).
 func (s *Simulation) stepUntil(maxAt SimTime) bool {
 	chosen, ok := s.prepareStep(maxAt)
 	if !ok {
@@ -292,10 +286,9 @@ func (s *Simulation) prepareStep(maxAt SimTime) (scheduledEvent, bool) {
 			TaskID:      ev.taskID,
 		}
 	}
-	// ADR-058: identical (ComponentID, TaskID) at the same sim time is a
-	// scheduling ambiguity — the tie is then decided by seq, which is
-	// lock-acquisition-ordered for concurrent schedulers (nondeterministic).
-	// Detected loudly; flip to panic once the suite proves collision-free.
+	// Identical (ComponentID, TaskID) at the same sim time is a scheduling
+	// ambiguity: the tie is decided by seq, which is lock-acquisition-ordered
+	// for concurrent schedulers. Detected loudly rather than panicking.
 	for i := 0; i < len(fEvents); i++ {
 		for j := i + 1; j < len(fEvents); j++ {
 			if fEvents[i].ComponentID == fEvents[j].ComponentID && fEvents[i].TaskID == fEvents[j].TaskID {
@@ -362,9 +355,9 @@ func (s *Simulation) RunUntil(target SimTime) {
 }
 
 // Advance moves the sim clock forward by ticks sim-time units, firing
-// any events scheduled in (now, now+ticks]. This is the "the handler
-// does work that takes N sim ticks" primitive — see ADR-042. The
-// sim remains pure: no wall-clock dependency is introduced.
+// any events scheduled in (now, now+ticks]. It is the "the handler
+// does work that takes N sim ticks" primitive and introduces no
+// wall-clock dependency.
 func (s *Simulation) Advance(ticks int64) {
 	if ticks <= 0 {
 		return
@@ -385,23 +378,15 @@ func ClampToMaxTime(v int64) SimTime {
 	return SimTime(v)
 }
 
-// Cancel marks the event referenced by h as cancelled. Returns true if
-// the task was pending, false otherwise (already fired, double-cancel,
-// or h is the zero TaskHandle).
+// Cancel marks the event referenced by h as cancelled and reports whether the
+// task was pending (already fired, double-cancel, or a zero TaskHandle return
+// false).
 //
-// Semantics (DesCartes parity):
-//   - Sets a tombstone in the side-channel cancelledTasks set.
-//   - The pop loop in Step / popNextCancelable consults the tombstone
-//     and SKIPS cancelled events WITHOUT advancing sim time. The
-//     tombstone is consumed on first skip.
-//   - If a chain re-schedules under the same TaskID after Cancel, the
-//     new heap entry will be skipped on its next pop (because the
-//     tombstone is still present — it is only consumed on actual skip).
-//   - Double-cancel returns false: the tombstone was consumed by the
-//     first skip, or the task had already fired.
-//
-// Cancel is a thread-safe op (ADR-058 Layer 1); single-goroutine callers
-// see identical behavior (ADR-003).
+// Cancel is thread-safe. It sets a tombstone in the side-channel
+// cancelledTasks set; the pop loop in Step / popNextCancelable skips a
+// cancelled event without advancing sim time and consumes the tombstone, so a
+// second cancel returns false. A chain that re-schedules under the same TaskID
+// after Cancel is skipped on its next pop.
 func (s *Simulation) Cancel(h TaskHandle) bool {
 	if h.id == 0 {
 		return false

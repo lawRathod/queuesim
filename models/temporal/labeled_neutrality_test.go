@@ -80,7 +80,7 @@ func TestLabeledMetricsNeutral(t *testing.T) {
 }
 
 // TestLabeledMetricsZeroDefault pins the neutral default: the flag is off in
-// DefaultConfig, so no labeled surface is registered by default (ADR-115).
+// DefaultConfig, so no labeled surface is registered by default.
 func TestLabeledMetricsZeroDefault(t *testing.T) {
 	if got := DefaultConfig().LabeledMetrics; got {
 		t.Fatal("DefaultConfig().LabeledMetrics = true, want false (off by default)")

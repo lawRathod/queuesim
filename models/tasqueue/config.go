@@ -92,11 +92,9 @@ type Config struct {
 	DisableMonitor bool
 
 	// LabeledMetrics turns ON the OPT-IN labeled/attributed metric surfaces
-	// (per tasqueue queue). FALSE by default: registers NOTHING new, so the
-	// determinism digest is unmoved; the labeled registration path is the one
-	// to use for attribution figures. TRUE additionally registers the
-	// load-vocabulary surfaces (model/monitor load vocabulary) — pure reads,
-	// zero RNG draws, zero mutation, so the trace stays bit-identical. ADR-115.
+	// (per tasqueue queue). FALSE by default: registers nothing new, so the
+	// determinism digest is unmoved. The surfaces are pure reads — zero RNG
+	// draws, zero mutation.
 	LabeledMetrics bool
 
 	// Capture turns ON the runtime mechanism recorder (model/capture).

@@ -7,7 +7,7 @@ import (
 
 // Label is one key/value pair attached to a metric's identity. Labels let
 // the same statistic be sliced per shard / per queue / per kind without a
-// second store or a parallel API (ADR-114).
+// second store or a parallel API.
 type Label struct {
 	Key   string
 	Value string

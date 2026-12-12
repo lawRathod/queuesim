@@ -641,8 +641,8 @@ func attachMetrics(sys *model.System, rt *runtime) {
 		rt.lat.samples = nil
 		return batch
 	})
-	// Opt-in labeled/attributed surfaces (ADR-115). Off by default: nothing
-	// new is registered and the determinism digest does not move.
+	// Opt-in labeled/attributed surfaces. Off by default: nothing new is
+	// registered and the determinism digest does not move.
 	if rt.cfg.LabeledMetrics {
 		rt.attachLabeledMetrics(m)
 	}

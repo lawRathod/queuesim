@@ -6,14 +6,10 @@ import (
 	"github.com/lawRathod/queuesim/models/temporal/faults"
 )
 
-// applyVector is the pump-time fault entry point: with NO schedule set it
-// builds the fault Spec from the runtime's config and delegates to the
-// faults subpackage, which applies the active decision-vector members
-// through this runtime's Target adapter (ADR-078). With a schedule set the
-// schedule is the active fault source and applySchedule handles the tick.
-// Called once per pump tick (tick, step 4) and once at start (the
-// construction-time knob application — the duplicate per tick is
-// intentional and idempotent).
+// applyVector is the pump-time fault entry point: with no schedule set it
+// applies the config's decision vector through the faults subpackage; with one
+// set applySchedule drives the tick. Called once per pump tick and once at
+// start (the duplicate is intentional and idempotent).
 func (rt *runtime) applyVector(nowMs int64) {
 	if rt.faultSchedule == nil {
 		// Nil schedule: the byte-neutral cfg.Vector-only path — today's
@@ -24,43 +20,12 @@ func (rt *runtime) applyVector(nowMs int64) {
 	rt.applySchedule(nowMs)
 }
 
-// applySchedule applies the active shared fault schedule (ADR-100) at
-// nowMs. It queries the schedule's pure State(seed, nowMs) and feeds the
-// returned ActiveFaults through the SAME faults.Apply dispatcher the vector
-// path uses: it synthesizes a composed model.DecisionVector whose members
-// carry the active windows' kind/rate and runs it through Apply. State
-// already resolved same-kind overlap (LAST active window wins) and returns
-// at most one ActiveFault per kind, so the synthesized member list is
-// exactly the "members active at nowMs" set the vector dispatcher would
-// iterate — Apply then performs the vector path's exact accumulation
-// (max-rate for the drop kinds, last-wins for the scalar kinds) and the
-// same tail apply* calls.
-//
-// When State returns NO active faults the synthesized vector is empty but
-// NON-NIL, so Apply still runs its reset-to-defaults tail (Members() on an
-// empty-compose vector yields the vector itself — Kind "" matches no case —
-// and the tail restores spool 0, MaxWaitAct to the config default, delay 0,
-// poller -1, timer -1) — byte-identical to an inactive-vector tick
-// (faults/target_test.go TestApplyInactiveMembersReset). Per-member-only
-// kinds (persistence_stall/poll_jitter/s2c_shorten) only write while an
-// active member carries them, exactly as the vector path behaves.
-//
-// activity_failure is NOT a pump-time knob on either path: it is excluded
-// from the synthesized members (matching faults.Apply's no-op case) and
-// handled on the lifecycle path. Its active state is recorded on the
-// runtime (schedActFail) for ActivityFailsAt/ActivityFailsFor.
-//
-// The three RESERVED kinds (persistence_fail/duplicate/partition) have no
-// behavior on this leg yet: State may return them and they become
-// members, but faults.Apply's switch has no case for them, so they no-op
-// (their model mechanisms are a separate later WP — the schedule surface
-// accepts them cleanly per ADR-100).
-//
-// cfg.Vector is nil on this path (mutual-exclusion validation in
-// newRuntime), so the synthesized vector never merges with a config vector.
+// applySchedule applies the active shared fault schedule at nowMs, feeding the
+// faults State returns through the same faults.Apply dispatcher the vector
+// path uses, so both paths accumulate knobs identically.
 func (rt *runtime) applySchedule(nowMs int64) {
 	active := rt.faultSchedule.State(rt.cfg.Seed, nowMs)
-	rt.cfg.ScheduleDecisionLog.Add(nowMs, active) // ADR-112: nil receiver = off; raw nowMs, never quantized
+	rt.cfg.ScheduleDecisionLog.Add(nowMs, active) // nil receiver = off; raw nowMs, never quantized
 	actFail := false
 	members := make([]model.DecisionVector, 0, len(active))
 	for _, f := range active {
@@ -168,17 +133,10 @@ func (rt *runtime) SetS2cMs(ms int64) {
 }
 
 // ActivityFailsAt reports whether an activity completing at nowMs fails.
-// With NO schedule this delegates to the faults subpackage (byte-identical
-// semantics — same FNV, same config-window logic, incl. the add_drop
-// caveat). Under a schedule the config-window fallback does NOT apply: the
-// schedule's activity_failure state is the ONLY failure source, evaluated
-// at the decision time itself (schedActFailAt — exact boundary semantics).
-// This is a DELIBERATE semantic difference from the vector path's add_drop
-// caveat (activity_failure.go:27-29 keeps the config window for add_drop
-// vectors) — ADR-100 decision 7 makes the schedule the sole source; do not
-// "fix" this back into parity. The runtime's schedActFail field is
-// refreshed to the decision so it stays truthful for any reader. Called
-// from the lifecycle path (complete, history.go).
+// With no schedule this delegates to the faults subpackage. Under a schedule
+// the schedule's activity_failure state is the only failure source, evaluated
+// at the decision time itself (schedActFailAt — exact boundary semantics), so
+// the config-window fallback does not apply.
 func (rt *runtime) ActivityFailsAt(nowMs int64) bool {
 	if rt.faultSchedule != nil {
 		rt.schedActFail = rt.schedActFailAt(nowMs)

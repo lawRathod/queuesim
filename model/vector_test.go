@@ -213,12 +213,12 @@ func TestRegimeFromStatus(t *testing.T) {
 }
 
 // TestMonitorConfigShared: the shared config is byte-for-byte the bubble's
-// monitor literal (ADR-069 window fields; the rest zero) so both legs
-// observe identical semantics.
+// monitor literal (window fields set; the rest zero) so both legs observe
+// identical semantics.
 func TestMonitorConfigShared(t *testing.T) {
 	cfg := MonitorConfig()
 	if cfg.WindowMs != 100 || cfg.BaselineWarmupWindows != 50 || cfg.MetastablePersistWindows != 50 {
-		t.Fatalf("ADR-069 fields wrong: %+v", cfg)
+		t.Fatalf("window fields wrong: %+v", cfg)
 	}
 	// Zero-valued elsewhere — identical to retry_amp's monitor literal.
 	if cfg.RecoveryHoldWindows != 0 || cfg.BaselineEpsilon != 0 {

@@ -6,10 +6,8 @@ import (
 	"testing"
 )
 
-// S1 — Forwarder caps (WP1 of the Four Grounded Performance Seams, Phase 1;
-// ADR-106 / plan 2026-09-07-four-grounded-performance-seams-phase1.md).
-// Seam home: matching_offer.go (isForwardingAllowed/offerOrTimeout/
-// offerForwarded/onTransfer/onTimer).
+// S1 — Forwarder caps. Seam home: matching_offer.go (isForwardingAllowed/
+// offerOrTimeout/offerForwarded/onTransfer/onTimer).
 //
 // Server contract (pinned to the temporal submodule at ffddf6fdc):
 //
@@ -45,9 +43,8 @@ import (
 // Config.ForwarderMaxOutstandingPolls has no binding site at the offer seam
 // (the model parks its SDK pollers directly on the ROOT and never emits a
 // child→root ForwardPoll; the real poll-forward structure is the model's
-// pollForward, matching_scale.go:157, off by default) — it is read,
-// validated (WP0), and pinned here; its live binding is reported for
-// Manager arbitration (file-disjoint ownership).
+// pollForward, matching_scale.go:157, off by default) — it is read and
+// validated, and its live binding is pollForward.
 
 const (
 	// serverForwarderMaxOutstandingPolls is the real server default for

@@ -171,7 +171,7 @@ func (s *System) Build() error {
 		return fmt.Errorf("model: System %q already built", s.name)
 	}
 	if s.sim == nil {
-		sim, err := core.NewSimulation(s.cfg.Seed, core.FIFOPolicy{}) //nolint:forbidigo // System OWNS the sim (ADR-093 supersedes ADR-091 authoring surface)
+		sim, err := core.NewSimulation(s.cfg.Seed, core.FIFOPolicy{}) //nolint:forbidigo // System OWNS the sim
 		if err != nil {
 			return fmt.Errorf("model: NewSimulation: %w", err)
 		}

@@ -6,8 +6,8 @@ import (
 	"github.com/lawRathod/queuesim/godes/observe"
 )
 
-// VectorKind identifies a decision-vector fault kind (ADR-069). Each kind
-// maps 1:1 to retry_amp config fields via the Confirm overrides map.
+// VectorKind identifies a decision-vector fault kind. Each kind maps 1:1 to
+// retry_amp config fields via the Confirm overrides map.
 type VectorKind string
 
 const (
@@ -44,7 +44,7 @@ const (
 	// Rate = forced poller count.
 	KindPollerMin VectorKind = "poller_min"
 
-	// New v2 fault kinds (2026-08-21 fault expansion, ADR-078 follow-up).
+	// v2-only fault kinds.
 
 	// KindPersistenceStall multiplies the per-mutation persistence write
 	// latency by Rate during the window (history backpressure). Rate =
@@ -74,14 +74,10 @@ func (k VectorKind) IsV2Fault() bool {
 	return false
 }
 
-// DecisionVector is the 5-tuple fault specification shared by the search
-// harness and the confirm leg (ADR-069): {kind, target, start, duration,
-// rate} plus a Confirm overrides map that merges into the retry_amp
-// config.json on the bubble side (no retry_amp import — the merge is pure
-// JSON map surgery). A composed vector (Compose != nil) is the concurrent
-// application of up to two distinct-kind members (plan 2026-08-12
-// sustained-composed-search): its own Kind/Target/Start/Duration/Rate must
-// be zero and the members carry the fault tuples.
+// DecisionVector is the 5-tuple fault specification {kind, target, start,
+// duration, rate} shared by the search harness and the confirm leg; a
+// composed vector (Compose set) leaves its own tuple zero and carries the
+// fault tuples in its members.
 type DecisionVector struct {
 	Name       string           `json:"name"`
 	Kind       VectorKind       `json:"kind"`
@@ -283,10 +279,9 @@ func mergeMaps(dst, src map[string]any) {
 	}
 }
 
-// Regime is the metastability classification primitive (ADR-069):
-// metastable (declared, never recovered), recoverable (declared then
-// recovered), nothing. Retained call-site-free after the 2026-08-13
-// reporting-layer removal (ADR-071).
+// Regime is the metastability classification primitive: metastable
+// (declared, never recovered), recoverable (declared then recovered), or
+// nothing.
 type Regime string
 
 const (
@@ -307,15 +302,8 @@ func RegimeFromStatus(s observe.MonitorStatus) Regime {
 }
 
 // MonitorConfig returns the monitor configuration shared by the search
-// harness and the bubble confirm leg (ADR-069). It is byte-for-byte the
-// retry_amp monitor literal (WindowMs 100, BaselineWarmupWindows 50,
-// MetastablePersistWindows 50); the fields that literal leaves zero
-// (RecoveryHoldWindows, BaselineEpsilon) stay zero so both legs observe
-// IDENTICAL semantics by construction.
-//
-// Known consequence: the BaselineEpsilon 0 / RecoveryHoldWindows 0
-// degeneracy (unobservable metastable class) is analyzed in ADR-071 and
-// /.agents/research/2026-08-13-regime-taxonomy-removal.md.
+// harness and the bubble confirm leg, with RecoveryHoldWindows and
+// BaselineEpsilon left zero.
 func MonitorConfig() observe.MonitorConfig {
 	return observe.MonitorConfig{
 		WindowMs:                 100,

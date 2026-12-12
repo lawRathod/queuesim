@@ -11,7 +11,7 @@ import (
 
 func newSim(t *testing.T) *core.Simulation {
 	t.Helper()
-	sim, err := core.NewSimulation(42, core.FIFOPolicy{}) //nolint:forbidigo // test helper — *_test.go allowlisted (ADR-091)
+	sim, err := core.NewSimulation(42, core.FIFOPolicy{}) //nolint:forbidigo // test helper — *_test.go allowlisted
 	if err != nil {
 		t.Fatalf("NewSimulation: %v", err)
 	}
@@ -23,7 +23,7 @@ func mkTask(id uint64) Task {
 }
 
 // TestZeroDrawsWhenOff: with the dispatch throttle off (rate <= 0), the
-// queue must NOT create a substream (zero-draw contract, ADR-068/078).
+// queue must NOT create a substream (zero-draw contract).
 func TestZeroDrawsWhenOff(t *testing.T) {
 	sim := newSim(t)
 	q := matcher.NewMatchQueue(sim, "q", 0, 0, 1, 0, 0)

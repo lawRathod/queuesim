@@ -9,10 +9,9 @@ import (
 
 // Mechanism-contract tests: the model's constants and behaviors must match
 // the REAL Tasqueue server (github.com/lawRathod/tasqueue — the
-// `Tasqueue/` submodule at the repo root), which is the source of truth
-// (ADR-078 / ADR-093 mapping policy). Each pin carries the submodule
-// file:line reference; the facts below were verified against the submodule
-// 2026-08-26:
+// `Tasqueue/` submodule at the repo root), which is the source of truth.
+// Each pin carries the submodule file:line reference; the facts below were
+// verified against the submodule 2026-08-26:
 //
 //   - DefaultQueue "tasqueue:tasks" Tasqueue/jobs.go:15-18
 //   - JobOpts fields: ID, ETA, Queue, MaxRetries, Schedule, Timeout

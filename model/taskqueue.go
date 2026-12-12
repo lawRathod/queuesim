@@ -83,10 +83,10 @@ type queuedTask struct {
 }
 
 // TaskQueue is a buffered FIFO delivery queue driven by the DrainToTick
-// pump contract (ADR-041/068): tasks are buffered by Add/AddAt with an
+// pump contract: tasks are buffered by Add/AddAt with an
 // absolute due time and delivered by DrainToTick once the pump reaches it.
 //
-// Fault semantics (ADR-058 layer-3 style): the drop-rate decision is
+// Fault semantics: the drop-rate decision is
 // evaluated AT DRAIN TIME, in FIFO order, drawing from a per-queue
 // substream. A drop rate of 0 performs zero RNG draws and never creates
 // the substream. Capacity is enforced at Add time (the RejectedAdds

@@ -19,7 +19,7 @@ import (
 // services: the real mechanism state each service's Build closure
 // constructs, plus the per-pump drive that advances it. Services share one
 // Go package and this runtime by design — the real Temporal services share
-// internals too (ADR-093 pragmatism); the System wires the declared ports,
+// internals too; the System wires the declared ports,
 // owns the core.Simulation and the free monitor, and drives rt.tick once
 // per pump tick.
 //
@@ -89,15 +89,10 @@ type runtime struct {
 	s2cMs        int64    // s2c_shorten ScheduleToClose override; 0 = config value
 	jitterRNG    core.RNG // poll-jitter substream; nil unless poll_jitter active
 	cascadeOn    bool     // cascade mixed-population mode (CascadeBadFraction != -1)
-	// faultSchedule is the active shared fault schedule (ADR-100; nil =
-	// none — the byte-neutral cfg.Vector-only path). schedActFail mirrors
-	// whether the schedule's activity_failure window was active at the most
-	// recent evaluation (each pump tick via applySchedule, and each
-	// lifecycle decision via ActivityFailsAt/For): when a schedule is set it
-	// is the SOLE activity-failure source (the config-window fallback is
-	// suppressed — see fault_target.go). The field is an introspection
-	// mirror; the lifecycle path decides from the per-decision pure query
-	// (schedActFailAt) for exact boundary semantics.
+	// faultSchedule is the active shared fault schedule; nil = none — the
+	// byte-neutral cfg.Vector-only path. schedActFail mirrors whether the
+	// schedule's activity_failure window was active at the most recent
+	// evaluation; with a schedule set it is the sole activity-failure source.
 	faultSchedule faultsched.Source
 	schedActFail  bool
 
@@ -152,12 +147,10 @@ func newRuntime(cfg Config) (*runtime, error) {
 	if cfg.BacklogGateMs < 0 || cfg.ForwardReliableMinMs < 0 || cfg.ChildDrainFraction < 0 || cfg.ChildDrainFraction > 1 || cfg.ChildReSpoolMs < 0 {
 		return nil, fmt.Errorf("models/temporal: BacklogGateMs, ForwardReliableMinMs, ChildReSpoolMs must be >= 0, ChildDrainFraction in [0,1] (got %d, %d, %d, %v)", cfg.BacklogGateMs, cfg.ForwardReliableMinMs, cfg.ChildReSpoolMs, cfg.ChildDrainFraction)
 	}
-	// Performance seams (WP0 surface, ADR-106): every seam field must be a
-	// finite value in [0,+∞) — zero = off. NaN and ±Inf are rejected on the
-	// float-rate fields (NaN comparisons are false, and an infinite rate
-	// would corrupt its future token bucket's refill math, so explicit
-	// IsNaN/IsInf checks are required — both would otherwise slip through
-	// the plain >= 0 comparisons).
+	// Performance seams: every seam field must be a finite value in [0,+∞) —
+	// zero = off. NaN and ±Inf are rejected on the float-rate fields (NaN
+	// comparisons are false and an infinite rate would corrupt the token
+	// bucket's refill math, so explicit IsNaN/IsInf checks are required).
 	if cfg.ForwarderMaxOutstandingPolls < 0 || cfg.ForwarderMaxOutstandingTasks < 0 || cfg.AppendThreshold < 0 ||
 		cfg.PollerScaleWaitMs < 0 || cfg.PollerDecisionsPerSec < 0 || math.IsNaN(cfg.PollerDecisionsPerSec) || math.IsInf(cfg.PollerDecisionsPerSec, 0) ||
 		cfg.PersistenceMaxQPS < 0 || math.IsNaN(cfg.PersistenceMaxQPS) || math.IsInf(cfg.PersistenceMaxQPS, 0) ||
@@ -437,7 +430,7 @@ func attachMetrics(sys *model.System, rt *runtime) {
 	// (LenTransfer+LenTimer+LenResched), not in-flight work. The shard has no
 	// per-tick worker effect (components/history/shard.go), so there is no
 	// in-flight quantity to report. The name is kept for digest stability
-	// (renaming would move every pinned digest — ADR-115); under
+	// (renaming would move every pinned digest); under
 	// Config.LabeledMetrics the correctly-named per-shard depth gauge
 	// (history.shards.queue_depth{shard,kind}) is additionally registered.
 	m.AddGauge("history.shards.inflight", func() int64 {
@@ -468,8 +461,8 @@ func attachMetrics(sys *model.System, rt *runtime) {
 		}
 		return int64(n)
 	})
-	// Opt-in labeled/attributed surfaces (ADR-115). Off by default: nothing
-	// new is registered and the pinned digests do not move.
+	// Opt-in labeled/attributed surfaces. Off by default: nothing new is
+	// registered and the pinned digests do not move.
 	if rt.cfg.LabeledMetrics {
 		rt.attachLabeledMetrics(m)
 	}

@@ -1,6 +1,6 @@
 package monitor
 
-// Load vocabulary (WP3, ADR-115). "Load" on a modelled surface is exactly
+// Load vocabulary. "Load" on a modelled surface is exactly
 // one of three things, and every load metric added by the observability
 // port is one of those three:
 //
@@ -12,7 +12,7 @@ package monitor
 // The four leaf names below are shared so models/temporal and
 // models/tasqueue cannot drift. They are NEW names: no existing metric is
 // renamed (a rename would move both models' determinism digests and defeat
-// the off-by-default gate — ADR-115). Build a namespaced name with
+// the off-by-default gate). Build a namespaced name with
 // LoadName.
 const (
 	// LoadQueueDepth is the occupancy leaf for work WAITING on a surface

@@ -17,65 +17,17 @@ import (
 // per tick (see pollForward).
 
 // ---------------------------------------------------------------------------
-// S3 seam — server-side poller-scaling cap (WP3, ADR-106 / plan
-// 2026-09-07-four-grounded-performance-seams-phase1.md). The two zero-default
-// config fields cfg.PollerScaleWaitMs (wait gate) and cfg.PollerDecisionsPerSec
-// (decisions/s token bucket) cap the elastic decisions scaleElastic issues;
-// both at zero = off = today's exact behavior.
+// S3 seam — server-side poller-scaling cap: cfg.PollerScaleWaitMs spaces the
+// scale decisions scaleElastic issues and cfg.PollerDecisionsPerSec rate-limits
+// them with a burst-1 token bucket. Both gates are enforced at the decision
+// sites (no-op evaluations spend nothing) and both fields at zero = off =
+// today's exact behavior, with no state created and no new RNG draws.
 //
-// Server mechanics this models (temporal submodule @ ffddf6fdc): the physical
-// task queue manager issues at most one scaling decision per poll and bounds
-// decision cadence — makePollerScalingDecisionImpl
-// (service/matching/physical_task_queue_manager.go:851-898) suggests -1 when a
-// poller has been idle >= matching.pollerScalingWaitTime (default 1s,
-// common/dynamicconfig/constants.go:1360-1363), and otherwise every suggestion
-// passes a token limiter sized matching.pollerScalingDecisionsPerSecond
-// (default 10, constants.go:1366-1371; the server multiplies by 1e6 and
-// divides each permit by the recent poller count so the per-poller budget
-// holds — the model applies the per-queue rate at its single root seam). The
-// model exposes the two knobs as cfg.PollerScaleWaitMs / cfg.PollerDecisionsPerSec:
-//
-//   - wait gate: at most ONE scale decision per PollerScaleWaitMs — the
-//     interval BETWEEN decisions (the first decision after a quiet stretch
-//     still fires at the 200ms backlog age: there is no prior decision to
-//     space). One gate per runtime, shared across the act/wf classes,
-//     mirroring the model's single-per-tick elastic evaluation.
-//   - decisions cap: a burst-1 sim-time token bucket at PollerDecisionsPerSec
-//     decisions/s — at most DecisionsPerSec actual decisions per second (a
-//     non-binding ceiling above the natural 200ms cadence of 5/s). The
-//     wave-two `decide` bucket (matching.go, matchDecisionRatePerSec) is a
-//     separate per-tick ATTEMPT limiter, constant-rate and unlimited by
-//     default; it is left untouched — the seam gates decisions, not attempts.
-//
-// Both gates are enforced AT THE DECISION SITES: only an actual ++/-- on a
-// poller target consumes a token or re-arms the wait clock, so no-op
-// evaluations never spend the budget. Scale-down decrements
-// (scaleDownAct/scaleDownWf) count as decisions too — the gate also spaces
-// down-decisions and prevents up/down oscillation inside one wait window.
-//
-// Wait-knob remap (explicit divergence): the real WaitTime triggers
-// scale-down on idle ≥1s; the model reuses the knob to space UP decisions
-// ≥1s apart (approximation; relief cadence at server defaults ~1/s vs the
-// real up-decision bound 10/s×pollers,
-// physical_task_queue_manager.go:869).
-//
-// SDK divergence (recorded, never silently fixed — ADR-102): the real server
-// issues the suggestion only on a MATCHED task and the SDK executes it only
-// when its ingestion-growth gate passes (sdk/internal_worker_base.go:733-783,
-// 100ms report interval). Neither gate is modeled — the model may relieve
-// faster than the real server; that divergence is a first-class C7 finding,
-// not a defect. Median-only envelope comparisons later; no bit-identity claim
-// on scaling decisions (ADR-102).
-//
-// Determinism: zero new RNG draws at any setting, no wall clock, no
-// goroutines — the bucket refills lazily on sim time (matcher.TokenBucket)
-// and the registry below is lookup-only on the single simulation goroutine
-// (the same process-lifetime lifecycle as the wave-two matchWaves registry in
-// matching.go; runtimes are never reused across runs, so no reset hook is
-// needed). Neutrality: with both fields at zero every guard short-circuits
-// BEFORE the registry is touched — no state is created and the scaleElastic
-// decision path is byte-identical to the pre-seam behavior (proven by
-// TestS3ZeroOff and the pinned digests in seams_s3_test.go / seams_test.go).
+// Remap (explicit divergence): the real server's WaitTime triggers scale-down
+// on idle; the model reuses the knob to space UP decisions apart. The real
+// server also issues suggestions only on matched tasks and the SDK executes
+// them only when its ingestion-growth gate passes; neither is modeled, so the
+// model may relieve faster than the real server.
 type s3GateState struct {
 	decide *matcher.TokenBucket // PollerDecisionsPerSec bucket; created lazily on the first decision attempt
 	lastMs int64                // sim ms of the last issued scale decision; -1 = none yet

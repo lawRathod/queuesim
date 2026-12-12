@@ -7,10 +7,10 @@ import (
 )
 
 // Kind identifies a fault kind in a schedule. The 12 existing model kinds
-// are plain strings matching model.VectorKind values (ADR-100: no model
-// import — the model leg maps schedule kinds onto its faults.Target
-// dispatcher through a thin adapter). The three trailing kinds are
-// RESERVED: they validate and round-trip but carry no leg behavior yet.
+// are plain strings matching model.VectorKind values (the model leg maps
+// schedule kinds onto its faults.Target dispatcher through a thin adapter).
+// The three trailing kinds are RESERVED: they validate and round-trip but
+// carry no leg behavior yet.
 type Kind string
 
 const (
@@ -54,9 +54,9 @@ const (
 	// StartMs. Rate = additional workflow count.
 	KindBacklogSurge Kind = "backlog_surge"
 
-	// RESERVED kinds (ADR-100): accepted by validation and returned by
-	// State, but no leg behavior exists yet. A leg meeting one must fail
-	// loudly ("unsupported on this leg"), never silently ignore it.
+	// RESERVED kinds: accepted by validation and returned by State, but no
+	// leg behavior exists yet. A leg meeting one must fail loudly
+	// ("unsupported on this leg"), never silently ignore it.
 	KindPersistenceFail Kind = "persistence_fail"
 	KindDuplicate       Kind = "duplicate"
 	KindPartition       Kind = "partition"
@@ -137,9 +137,9 @@ type Schedule struct {
 // scalar kinds. nil or empty windows return (nil, nil) — the byte-neutral
 // no-schedule state. seed is accepted so callers pass their canonical seed
 // once at construction, but it is NOT stored: the schedule carries no
-// mutable seed, and State takes the caller's seed per query (the seed is
-// reserved for future stochastic kinds — WP0 windows are fully
-// deterministic from their fields alone).
+// mutable seed, and State takes the caller's seed per query (reserved for
+// future stochastic kinds; today's windows are fully deterministic from
+// their fields alone).
 func NewSchedule(seed int64, windows []Window) (*Schedule, error) {
 	if len(windows) == 0 {
 		return nil, nil
@@ -174,9 +174,9 @@ func NewSchedule(seed int64, windows []Window) (*Schedule, error) {
 // Windows returns the schedule's validated, deterministically sorted window
 // list. The result shares the schedule's backing array — callers must treat
 // it as read-only (the schedule is immutable after NewSchedule). A nil
-// receiver returns nil. This is the enumeration seam legs use to validate
-// kind coverage up front (ADR-100: a schedule naming a kind a leg cannot
-// honor must fail loudly, never silently no-op).
+// receiver returns nil. Legs use it to validate kind coverage up front: a
+// schedule naming a kind a leg cannot honor must fail loudly, never silently
+// no-op.
 func (s *Schedule) Windows() []Window {
 	if s == nil {
 		return nil
@@ -215,11 +215,10 @@ func validateRate(k Kind, rate float64) error {
 // State is a pure function of (seed, elapsedMs): it reads no wall clock,
 // spawns no goroutines, iterates no maps, and keeps no hidden state —
 // repeated queries with the same arguments return identical, freshly
-// allocated results. In WP0 the active set is fully determined by the
-// windows and elapsedMs alone; the seed parameter is part of the Source
-// seam (callers pass their canonical seed) and is reserved for future
-// stochastic kinds — per-event coin flips stay leg-local on each side's
-// own RNG (ADR-100).
+// allocated results. The active set is determined by the windows and
+// elapsedMs alone; the seed is part of the Source seam (callers pass their
+// canonical seed) and is reserved for future stochastic kinds, since
+// per-event coin flips stay leg-local on each side's own RNG.
 func (s *Schedule) State(seed int64, elapsedMs int64) []ActiveFault {
 	if s == nil || len(s.windows) == 0 {
 		return nil
@@ -272,8 +271,8 @@ func indexOfKind(ks []Kind, k Kind) int {
 	return -1
 }
 
-// FromTrace reconstructs a schedule from a recorded trace (the replay
-// seam, ADR-100): each recorded fault becomes a 1 ms singleton window
+// FromTrace reconstructs a schedule from a recorded trace (the replay seam):
+// each recorded fault becomes a 1 ms singleton window
 // [ElapsedMs, ElapsedMs+1) carrying the recorded rate, so replay reuses
 // the SAME State fast path — a trace point with several active kinds
 // becomes one singleton per kind at that instant. Validation rejects

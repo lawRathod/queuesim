@@ -8,30 +8,11 @@ import (
 )
 
 // attachLabeledMetrics registers the OPT-IN labeled/attributed metric
-// surfaces (Config.LabeledMetrics). Every metric here is exactly one leg of
-// the load definition (model/monitor load vocabulary):
-//
-//   - arrivals  → history.shards.throughput{shard,kind} — the history-
-//     boundary INTAKE counter (the offered-load rate; WP3, the highest-value
-//     surface: it makes "load on history vs matching" defensible)
-//   - occupancy → history.shards.queue_depth{shard,kind} (per-shard WAITING
-//     depth — the correctly-named counterpart to the misnamed aggregate
-//     history.shards.inflight, see attachMetrics)
-//   - service rate → matching.utilization{queue} = 1000 × InFlight / Budget.
-//     A pool with an UNLIMITED budget (Budget() <= 0) has no meaningful
-//     ratio, so its surface is OMITTED — a negative sample must never reach
-//     the monitor's unsigned gauge accumulator.
-//
-// Cost (ADR-115): counters retain no per-tick series (one uint64 read per
-// Sample); every GAUGE retains a full per-tick series (model/monitor doc.go).
-// With the default one shard this registers 3 intake counters + 3 shard-depth
-// gauges + up to 2 matching-utilization gauges + 6 temporal.lifecycle.* rate
-// gauges = 14 series, of which up to 11 are gauges ⇒ ~11×60k retained samples
-// (~5.3 MB) at PumpMs=1 over a 60 s run.
-//
-// OFF by default (Config.LabeledMetrics false): nothing here runs and the
-// six pinned determinism digests stay unmoved. The closures are pure reads —
-// zero RNG draws, zero simulation mutation.
+// surfaces (Config.LabeledMetrics): per-shard intake/queue-depth for history
+// and utilization for matching, each one leg of the load definition
+// (model/monitor load vocabulary). A pool with an unlimited budget has no
+// utilization ratio, so its surface is omitted. Off by default; the closures
+// are pure reads (zero RNG draws, zero mutation).
 func (rt *runtime) attachLabeledMetrics(m *monitor.Monitor) {
 	for i, sh := range rt.shards {
 		i, sh := i, sh

@@ -166,8 +166,7 @@ func TestCancelChainAtPopSkip(t *testing.T) {
 }
 
 // TestRunUntilUsesFrontierPolicyLikeStep verifies that RunUntil applies the
-// same frontier policy as Step for same-time events. ADR-011 replay fidelity
-// requires this.
+// same frontier policy as Step for same-time events.
 func TestRunUntilUsesFrontierPolicyLikeStep(t *testing.T) {
 	// Run via Step (which uses the policy)
 	stepRun := func(seed int64) []uint64 {
@@ -180,7 +179,7 @@ func TestRunUntilUsesFrontierPolicyLikeStep(t *testing.T) {
 		sim.Run() // uses Step, which uses the policy
 		return trace
 	}
-	// Run via RunUntil (should also use the policy after Task 5)
+	// Run via RunUntil (should also use the policy)
 	untilRun := func(seed int64) []uint64 {
 		sim, _ := NewSimulation(seed, &SeededRandomPolicy{Seed: 999})
 		var trace []uint64

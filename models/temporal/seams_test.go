@@ -8,16 +8,11 @@ import (
 	"testing"
 )
 
-// Four Grounded Performance Seams — WP0 (shared infra, ADR-106 / plan
-// 2026-09-07-four-grounded-performance-seams-phase1.md).
-//
-// WP0 adds the seven zero-default config fields (S1 forwarder caps,
-// S2 append threshold, S3 poller wait + decisions cap, S4 persistence QPS)
-// plus validation; seam BEHAVIOR lands in WP1-WP4. The neutrality contract
-// (zero = off) is proven here: with all seams at their zero default the N5
-// digest stays byte-identical to the recorded pins (zero-draw path
-// a72689e9d1…, draws path c7b0d97d14… — the digests re-captured at the
-// 2026-09-09 traceability closeout, commit 8c45016, and unchanged since).
+// Four grounded performance seams (S1 forwarder caps, S2 append threshold,
+// S3 poller wait + decisions cap, S4 persistence QPS), all zero by default.
+// The neutrality contract (zero = off) is proven here: with all seams at
+// their zero default the N5 digest stays byte-identical to the recorded pins
+// (zero-draw path a72689e9d1…, draws path c7b0d97d14…).
 
 // seamZeroConfig returns DefaultConfig with every seam field EXPLICITLY at
 // zero (the neutrality contract's off position — same value the zero-value

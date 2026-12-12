@@ -8,13 +8,11 @@ import (
 	"github.com/lawRathod/queuesim/godes/faultsched"
 )
 
-// This file is the ADR-112 model-leg neutrality gate: the OPTIONAL
-// ScheduleDecisionLog recorder must be purely observational — setting it
-// leaves the trace and digest byte-identical. It pins the two canonical
-// digests (zero-draw a72689e9d1…, draws c7b0d97d14…) with the recorder SET
-// as well as nil, and asserts the two arms agree. It also exercises a
-// schedule-driven config (where the recorder is actually read) and asserts
-// the digest/stats are unmoved while the recorder observed queries.
+// This file is the ScheduleDecisionLog neutrality gate: the OPTIONAL recorder
+// must be purely observational — setting it leaves the trace and digest
+// byte-identical. It pins the two canonical digests with the recorder set as
+// well as nil, and asserts a schedule-driven config's stats are unmoved while
+// the recorder observed queries.
 
 const (
 	pinCoverageZeroDraw = "a72689e91d1c1ca6feb5b79c30ed2aed52df1f1e88bfc446a1dcb59bdf3ea87e"

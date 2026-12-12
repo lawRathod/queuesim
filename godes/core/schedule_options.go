@@ -1,8 +1,8 @@
 package core
 
 // FrontierEventKind classifies a frontier entry for traceability and
-// diagnostics (ADR-014). It does NOT affect scheduler ordering —
-// ordering is governed by `(at, seq)` per ADR-006.
+// diagnostics. It does NOT affect scheduler ordering — ordering is governed
+// by `(at, seq)`.
 type FrontierEventKind uint8
 
 const (
@@ -28,9 +28,9 @@ const (
 // only from within the chain's own closure body (i.e., during its fire).
 type ScheduleOptions struct {
 	// TaskID is the cancellation identity. If zero, a new TaskID is
-	// minted from the scheduler's seq counter (ADR-006). If non-zero,
-	// the caller asserts they own this TaskID (e.g., a Retry chain
-	// re-using its parent handle's ID).
+	// minted from the scheduler's seq counter. If non-zero, the caller
+	// asserts they own this TaskID (e.g., a Retry chain re-using its
+	// parent handle's ID).
 	TaskID TaskID
 
 	// Kind classifies the event for tracing. Defaults to KindCallback.

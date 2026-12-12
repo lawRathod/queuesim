@@ -72,10 +72,8 @@ func (h *Histogram) MeanMs() int64 {
 // square root of the second central moment), computed with integer math
 // only. It is 0 for 0 or 1 samples.
 //
-// Saturation note (ADR-116): once sumSq has saturated at MaxUint64 the
-// accumulator clamps BELOW the true sum of squares, so the reading is a
-// biased approximation — typically an UNDER-estimate — and saturation is not
-// detectable from the return value. The only guarantees are that it never
+// Saturation note: once sumSq saturates at MaxUint64 the reading is a biased
+// under-estimate that is not detectable from the return value; it never
 // wraps and never goes negative (the degenerate mean² > uint64 case caps at
 // math.MaxInt64).
 func (h *Histogram) StdDevMs() int64 {
@@ -106,11 +104,9 @@ const P999MinCount = 1000
 // P999Ms returns the bucket-lower-bound representative of the 99.9th
 // percentile, and ok=false (value 0) when Count < P999MinCount.
 //
-// Honesty note (ADR-116): PercentileMs returns the bucket LOWER bound
-// 2^(i-1), so p999 is bucket-resolution-limited — it cannot resolve a tail
-// finer than a bucket, and at the gate boundary (or any uniform sample) it
-// degenerates to the maximum bucket's lower bound. It is an approximate
-// instrument and must be quoted as such.
+// Honesty note: PercentileMs returns the bucket LOWER bound 2^(i-1), so p999
+// is bucket-resolution-limited; at the gate boundary (or any uniform sample)
+// it degenerates to the maximum bucket's lower bound.
 func (h *Histogram) P999Ms() (int64, bool) {
 	if h.count < P999MinCount {
 		return 0, false

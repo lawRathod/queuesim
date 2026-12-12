@@ -10,8 +10,8 @@ import (
 )
 
 // Env is the environment variable carrying the one run seed. It is the name
-// the ADR-119 runtime overlay already reads, so a second name would be a second
-// number needing a derivation rule (ADR-122).
+// the runtime overlay already reads, so no second name or derivation rule is
+// needed.
 const Env = "DSTSEED"
 
 // DefaultRunSeed is the single documented unseeded default: what "no seed
@@ -21,8 +21,7 @@ const Env = "DSTSEED"
 const DefaultRunSeed int64 = 42
 
 // ErrDeclaredMismatch reports a global run seed that disagrees with a
-// pre-registered protocol seed (ADR-122 role (b)). Callers test it with
-// errors.Is.
+// pre-registered protocol seed. Callers test it with errors.Is.
 var ErrDeclaredMismatch = errors.New("seed: DSTSEED disagrees with a pre-registered protocol seed")
 
 // loader is the process-wide, once-read environment result. It is a named
@@ -81,17 +80,11 @@ func Resolve(explicit int64) int64 {
 
 // GuardDeclared returns an error wrapping ErrDeclaredMismatch when a global run
 // seed is set and differs from declared, a pre-registered protocol seed that
-// must never be resolved (ADR-122 role (b)); it returns nil when no global seed
-// is set or when the two agree.
+// must never be resolved; it returns nil when no global seed is set or when the
+// two agree.
 //
 // what names the declared seed set in the error, e.g. "discovery_sweep
-// CalSeed". A declared seed of 0 is treated as "no declared seed" and passes:
-// 0 is unset at the runtime layer, and a cell whose seed has not been assigned
-// yet is not a declared protocol seed.
-//
-// The guard is deliberately disagreement-only rather than a refusal whenever
-// DSTSEED is set: the CAL anchors legitimately agree with DSTSEED=42, and
-// scripts/experiment.sh sets DSTSEED on every compare-arm run.
+// CalSeed". A declared seed of 0 is treated as "no declared seed" and passes.
 func GuardDeclared(declared int64, what string) error {
 	if declared == 0 {
 		return nil
@@ -100,7 +93,7 @@ func GuardDeclared(declared int64, what string) error {
 	if !ok || g == declared {
 		return nil
 	}
-	return fmt.Errorf("%w: %s=%d but %s is the pre-registered protocol seed %d; unset %s to run the registered sweep, or re-pre-register the seed set with %d before running it (ADR-122 role (b))",
+	return fmt.Errorf("%w: %s=%d but %s is the pre-registered protocol seed %d; unset %s to run the registered sweep, or re-pre-register the seed set with %d before running it",
 		ErrDeclaredMismatch, Env, g, what, declared, Env, g)
 }
 

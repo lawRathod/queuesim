@@ -8,7 +8,7 @@ import (
 
 // newSimTimer creates a Timer backed by a DES event. The timer fires
 // when the simulation advances to sim.Now() + d. Stop cancels the
-// event via sim.Cancel (at-pop-skip, ADR-044); Reset reschedules.
+// event via sim.Cancel (at-pop-skip); Reset reschedules.
 func newSimTimer(clk *SimClock, d time.Duration) *Timer {
 	// Buffer size 1 with non-blocking send: prevents blocking the sim's
 	// event handler if no consumer is reading from the channel. Matches

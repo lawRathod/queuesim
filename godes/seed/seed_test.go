@@ -16,10 +16,9 @@ func resetLoader() {
 	loader.seed, loader.set = 0, false
 }
 
-// TestResolveIdentityWithEnvUnset is gate (i) of ADR-122: with no global seed,
-// Resolve is the identity for every non-zero config seed, so no leg's seed
-// moves. No run is needed — the whole claim is that the resolved seed equals
-// the declared one.
+// TestResolveIdentityWithEnvUnset: with no global seed, Resolve is the
+// identity for every non-zero config seed, so no leg's seed moves. No run is
+// needed — the whole claim is that the resolved seed equals the declared one.
 func TestResolveIdentityWithEnvUnset(t *testing.T) {
 	for _, v := range []string{"", "0"} {
 		t.Setenv(Env, v)
@@ -54,9 +53,9 @@ func TestGlobalTreatsEmptyAndZeroAsUnset(t *testing.T) {
 	}
 }
 
-// TestGlobalReadsEnvOnce pins the sync.Once contract (ADR-122 [C3]): the value
-// is fixed at first use, so a later environment change cannot move a config
-// seed away from the runtime's schedinit copy.
+// TestGlobalReadsEnvOnce pins the sync.Once contract: the value is fixed at
+// first use, so a later environment change cannot move a config seed away from
+// the runtime's schedinit copy.
 func TestGlobalReadsEnvOnce(t *testing.T) {
 	t.Setenv(Env, "11")
 	resetLoader()
@@ -83,7 +82,7 @@ func TestResolveEnvOverridesExplicit(t *testing.T) {
 }
 
 // TestDefaultNormalizesUnseededPath pins the one documented unseeded default
-// every scenario config loader now routes through (ADR-122 T2).
+// every scenario config loader routes through.
 func TestDefaultNormalizesUnseededPath(t *testing.T) {
 	t.Setenv(Env, "")
 	resetLoader()
@@ -140,9 +139,10 @@ func TestParseRejectsOutOfRange(t *testing.T) {
 	}
 }
 
-// TestGuardDeclaredDisagreementOnly pins T6's guard semantics: it errors only
-// when a global seed is set AND disagrees, so the CAL anchors (which legitimately
-// agree with DSTSEED=42) and experiment.sh's every compare-arm run still work.
+// TestGuardDeclaredDisagreementOnly pins the guard semantics: it errors only
+// when a global seed is set AND disagrees, so the CAL anchors (which
+// legitimately agree with DSTSEED=42) and experiment.sh's every compare-arm
+// run still work.
 func TestGuardDeclaredDisagreementOnly(t *testing.T) {
 	cases := []struct {
 		env      string
