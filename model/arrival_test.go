@@ -227,6 +227,26 @@ func TestArrivalSourceFirstID(t *testing.T) {
 	}
 }
 
+func TestArrivalSourceClass(t *testing.T) {
+	sim, err := core.NewSimulation(1, core.FIFOPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := NewTaskQueue(sim, TaskQueueConfig{Name: "in"})
+	src := NewReplaySource(sim, ArrivalConfig{
+		Queue: q, EndMs: 10, Class: TaskWfSchedule,
+	}, []int64{0, 5, 10})
+	tasks := collectArrivals(t, sim, q, src, 10)
+	if len(tasks) != 3 {
+		t.Fatalf("got %d arrivals, want 3", len(tasks))
+	}
+	for i, task := range tasks {
+		if task.Class != TaskWfSchedule {
+			t.Fatalf("arrival %d Class = %d, want %d", i, int(task.Class), int(TaskWfSchedule))
+		}
+	}
+}
+
 func TestArrivalSourceRejectsInvalid(t *testing.T) {
 	sim, _ := core.NewSimulation(1, core.FIFOPolicy{})
 	q := NewTaskQueue(sim, TaskQueueConfig{Name: "in"})

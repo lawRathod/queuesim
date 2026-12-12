@@ -6,9 +6,8 @@ import (
 	"github.com/lawRathod/queuesim/godes/core"
 )
 
-// TaskClass routes a task to its per-class queue partition (plan 2026-08-12
-// D3): activity-class tasks flow matching-act, workflow-class tasks flow
-// matching-wf.
+// TaskClass selects class-based routing and per-class service. The named
+// constants come from the Temporal model; any integer value works.
 type TaskClass int
 
 const (
@@ -25,18 +24,12 @@ const (
 
 // Task is a unit of work flowing through the queue network. ID identifies
 // the logical workflow/job; Attempt is the 1-based execution attempt of that
-// task (incremented on each retry re-add). Class routes the task to its
-// per-class queue partition (zero value = activity class). BornMs is the
-// schedule-to-start clock override (plan 2026-08-12 D2): when > 0, a
-// MaxWaitMs expiry at drain measures against BornMs instead of the queue
-// enqueue time (0 = enqueue time — zero-change for generic queue users).
-// Task is a unit of work flowing through the queue network. ID identifies
-// the logical workflow/job; Attempt is the 1-based execution attempt of that
-// task (incremented on each retry re-add). Class routes the task to its
-// per-class queue partition (zero value = activity class). BornMs is the
-// schedule-to-start clock override (plan 2026-08-12 D2): when > 0, a
-// MaxWaitMs expiry at drain measures against BornMs instead of the queue
-// enqueue time (0 = enqueue time — zero-change for generic queue users).
+// task (incremented on each retry re-add). Class selects class-based routing
+// (RouteByClass) and per-class service (ClassService); zero is the default
+// class. BornMs is the schedule-to-start clock override (plan 2026-08-12 D2):
+// when > 0, a MaxWaitMs expiry at drain measures against BornMs instead of
+// the queue enqueue time (0 = enqueue time — zero-change for generic queue
+// users).
 //
 // The Task struct is shared with the tasqueue model (models/tasqueue) and
 // the sync-match Worker primitive — the queue hands a task directly to a

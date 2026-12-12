@@ -49,6 +49,9 @@ type ArrivalConfig struct {
 	// when several sources feed the same queue so their task IDs do not
 	// collide.
 	FirstID uint64
+	// Class is stamped on every injected task. The zero value keeps
+	// today's behavior (the default class).
+	Class TaskClass
 }
 
 type arrivalMode uint8
@@ -61,7 +64,8 @@ const (
 
 // ArrivalSource injects Tasks into a TaskQueue at deterministic simulated
 // times until a horizon. It sets each task's ID (consecutive from
-// FirstID), Attempt to 1, and BornMs to the task's scheduled arrival time.
+// FirstID), Attempt to 1, Class to cfg.Class, and BornMs to the task's
+// scheduled arrival time.
 //
 // The source is not a builder node: construct it, then call Start once
 // before running the simulation. Poisson and renewal arrivals schedule
@@ -89,6 +93,7 @@ type ArrivalSource struct {
 	queue *TaskQueue
 	endMs int64
 	name  string
+	class TaskClass
 
 	mode      arrivalMode
 	ratePerMs float64 // Poisson
@@ -124,6 +129,7 @@ func newArrivalSource(sim *core.Simulation, cfg ArrivalConfig) *ArrivalSource {
 		queue: cfg.Queue,
 		endMs: cfg.EndMs,
 		name:  cfg.Name,
+		class: cfg.Class,
 		next:  cfg.FirstID,
 	}
 }
@@ -259,7 +265,7 @@ func (a *ArrivalSource) drawGap() float64 {
 // only consumed when the queue accepts the task, so accepted tasks keep
 // consecutive IDs even when a bounded queue rejects arrivals.
 func (a *ArrivalSource) inject(at int64) {
-	task := Task{ID: a.next, Attempt: 1, BornMs: at}
+	task := Task{ID: a.next, Attempt: 1, Class: a.class, BornMs: at}
 	if !a.queue.Add(task) {
 		return
 	}

@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"math"
+	"sort"
 
 	"github.com/lawRathod/queuesim/godes/core"
 	"github.com/lawRathod/queuesim/godes/core/dists"
@@ -38,6 +39,17 @@ func (m RouteMode) String() string {
 	}
 }
 
+// ClassService is one class's service time at a processor.
+type ClassService struct {
+	// ServiceMs is the fixed service time in sim ticks, used when
+	// ServiceRate is 0.
+	ServiceMs int64
+	// ServiceRate, when > 0, samples service time from an exponential
+	// distribution with this rate (events per tick), drawing from
+	// ProcessorConfig.ServiceSrc.
+	ServiceRate float64
+}
+
 // ProcessorConfig configures a Processor (a "queue → worker → queue" box).
 // A Processor consumes tasks from its input buffer, applies a service
 // time, and routes each completed task according to Route.
@@ -55,8 +67,14 @@ type ProcessorConfig struct {
 	// Overrides ServiceMs. Requires ServiceSrc.
 	ServiceRate float64
 	// ServiceSrc is the deterministic Source for sampled service times.
-	// Required when ServiceRate > 0.
+	// Required when ServiceRate > 0 or a ClassService rate is > 0. Every
+	// exponential service draws exactly one value, in dispatch order.
 	ServiceSrc dists.Source
+	// ClassService overrides the service time for the classes it names.
+	// A task whose class has an entry uses that entry; every other class
+	// uses ServiceMs/ServiceRate. A nil or empty map preserves the
+	// processor's original single-class behavior and draw order.
+	ClassService map[TaskClass]ClassService
 	// Route selects the output routing mode. The zero value is
 	// RouteBroadcast.
 	Route RouteMode
@@ -109,8 +127,8 @@ type ProcessorOut struct {
 }
 
 // NewProcessor creates a Processor bound to sim. Panics on nil sim, empty
-// name, negative budget, negative service time, or ServiceRate > 0 with a
-// nil ServiceSrc.
+// name, negative budget, a negative or non-finite service time, or any
+// exponential service rate with a nil ServiceSrc.
 func NewProcessor(sim *core.Simulation, cfg ProcessorConfig) *Processor {
 	if sim == nil {
 		panic("model: NewProcessor requires a non-nil simulation")
@@ -124,14 +142,41 @@ func NewProcessor(sim *core.Simulation, cfg ProcessorConfig) *Processor {
 	if cfg.ServiceMs < 0 {
 		panic("model: NewProcessor requires a non-negative ServiceMs")
 	}
-	if cfg.ServiceRate > 0 && cfg.ServiceSrc == nil {
-		panic("model: NewProcessor requires ServiceSrc when ServiceRate > 0")
+	anyRate := cfg.ServiceRate > 0
+	for _, class := range sortedClasses(cfg.ClassService) {
+		cs := cfg.ClassService[class]
+		if cs.ServiceMs < 0 {
+			panic(fmt.Sprintf("model: NewProcessor %s: class %d requires a non-negative ServiceMs", cfg.Name, int(class)))
+		}
+		if math.IsNaN(cs.ServiceRate) || math.IsInf(cs.ServiceRate, 0) || cs.ServiceRate < 0 {
+			panic(fmt.Sprintf("model: NewProcessor %s: class %d requires a finite, non-negative ServiceRate", cfg.Name, int(class)))
+		}
+		if cs.ServiceRate > 0 {
+			anyRate = true
+		}
+	}
+	if anyRate && cfg.ServiceSrc == nil {
+		panic(fmt.Sprintf("model: NewProcessor %s requires ServiceSrc when any ServiceRate > 0", cfg.Name))
 	}
 	p := &Processor{sim: sim, cfg: cfg, exactDispatch: true}
 	if cfg.Route == RouteProbabilistic {
 		p.routeTotal = cfg.ExitWeight
 	}
 	return p
+}
+
+// sortedClasses returns the ClassService keys in ascending order so
+// constructor validation and diagnostics are deterministic.
+func sortedClasses(m map[TaskClass]ClassService) []TaskClass {
+	if len(m) == 0 {
+		return nil
+	}
+	classes := make([]TaskClass, 0, len(m))
+	for class := range m {
+		classes = append(classes, class)
+	}
+	sort.Slice(classes, func(i, j int) bool { return classes[i] < classes[j] })
+	return classes
 }
 
 // Name returns the processor name.
@@ -226,12 +271,17 @@ func (p *Processor) dispatch(now core.SimTime) {
 		p.input = p.input[1:]
 		p.inflight++
 		svc := p.cfg.ServiceMs
-		if p.cfg.ServiceRate > 0 {
+		rate := p.cfg.ServiceRate
+		if cs, ok := p.cfg.ClassService[task.Class]; ok {
+			svc = cs.ServiceMs
+			rate = cs.ServiceRate
+		}
+		if rate > 0 {
 			u := p.cfg.ServiceSrc.Float64()
 			if u <= 0 {
 				u = 1e-9
 			}
-			svc = int64(math.Round(-math.Log(1-u) / p.cfg.ServiceRate))
+			svc = int64(math.Round(-math.Log(1-u) / rate))
 			if svc < 0 {
 				svc = 0
 			}

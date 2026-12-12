@@ -1,6 +1,8 @@
 package model
 
 import (
+	"math"
+	"strings"
 	"testing"
 
 	"github.com/lawRathod/queuesim/godes/core"
@@ -164,6 +166,125 @@ func TestProcessorCompletionHook(t *testing.T) {
 	}
 }
 
+func TestProcessorClassServiceFixed(t *testing.T) {
+	sim := newSim(t)
+	p := NewProcessor(sim, ProcessorConfig{
+		Name: "svc", Budget: 1, ServiceMs: 100,
+		ClassService: map[TaskClass]ClassService{
+			TaskActivity:   {ServiceMs: 5},
+			TaskWfSchedule: {ServiceMs: 20},
+		},
+	})
+	var completed []int64
+	p.OnComplete(func(_ Task, at core.SimTime) {
+		completed = append(completed, at.Int64())
+	})
+	p.Enqueue([]Task{
+		{ID: 1, Class: TaskActivity},
+		{ID: 2, Class: TaskWfSchedule},
+		{ID: 3, Class: TaskWfComplete}, // no entry: processor default
+	})
+	p.Tick(sim.Now())
+	sim.Advance(200)
+
+	want := []int64{5, 25, 125}
+	if len(completed) != len(want) {
+		t.Fatalf("completion times = %v, want %v", completed, want)
+	}
+	for i := range want {
+		if completed[i] != want[i] {
+			t.Fatalf("completion times = %v, want %v", completed, want)
+		}
+	}
+}
+
+func TestProcessorClassServiceExponentialMeans(t *testing.T) {
+	const (
+		services = 100_000
+		mean0    = 50.0
+		mean1    = 200.0
+	)
+	sim := newSim(t)
+	p := NewProcessor(sim, ProcessorConfig{
+		Name: "svc", Budget: 1,
+		ClassService: map[TaskClass]ClassService{
+			TaskActivity:   {ServiceRate: 1 / mean0},
+			TaskWfSchedule: {ServiceRate: 1 / mean1},
+		},
+		ServiceSrc: sim.Substream("test.classes.service"),
+	})
+	sums := map[TaskClass]float64{}
+	counts := map[TaskClass]int{}
+	var last int64
+	p.OnComplete(func(task Task, at core.SimTime) {
+		// Budget 1 starts each service at the previous completion, so the
+		// completion delta is this task's sampled service time.
+		sums[task.Class] += float64(at.Int64() - last)
+		counts[task.Class]++
+		last = at.Int64()
+	})
+	tasks := make([]Task, 0, 2*services)
+	for i := 0; i < services; i++ {
+		tasks = append(tasks,
+			Task{ID: uint64(2*i + 1), Class: TaskActivity},
+			Task{ID: uint64(2*i + 2), Class: TaskWfSchedule},
+		)
+	}
+	p.Enqueue(tasks)
+	p.Tick(sim.Now())
+	sim.Run()
+
+	want := map[TaskClass]float64{TaskActivity: mean0, TaskWfSchedule: mean1}
+	for class, mean := range want {
+		if counts[class] != services {
+			t.Fatalf("class %d completed %d services, want %d", int(class), counts[class], services)
+		}
+		got := sums[class] / float64(counts[class])
+		t.Logf("class %d mean service = %.4f ms over %d services (want %.1f)", int(class), got, services, mean)
+		if math.Abs(got-mean)/mean > 0.02 {
+			t.Errorf("class %d mean service = %.3f ms, want %.1f ± 2%%", int(class), got, mean)
+		}
+	}
+}
+
+// TestProcessorNoClassServiceKeepsDraws pins the pre-ClassService behavior:
+// one exponential draw per service in dispatch order, with the same inverse
+// CDF and rounding.
+func TestProcessorNoClassServiceKeepsDraws(t *testing.T) {
+	draws := []float64{0.5, 0.25, 0.75}
+	drawn := 0
+	src := dists.FuncSource(func() float64 {
+		v := draws[drawn]
+		drawn++
+		return v
+	})
+	sim := newSim(t)
+	p := NewProcessor(sim, ProcessorConfig{
+		Name: "svc", Budget: 1, ServiceRate: 0.1, ServiceSrc: src,
+	})
+	var completed []int64
+	p.OnComplete(func(_ Task, at core.SimTime) {
+		completed = append(completed, at.Int64())
+	})
+	p.Enqueue([]Task{{ID: 1}, {ID: 2}, {ID: 3}})
+	p.Tick(sim.Now())
+	sim.Advance(100)
+
+	// round(-ln(1-u)/0.1) = 7, 3, 14 ticks.
+	want := []int64{7, 10, 24}
+	if len(completed) != len(want) {
+		t.Fatalf("completion times = %v, want %v", completed, want)
+	}
+	for i := range want {
+		if completed[i] != want[i] {
+			t.Fatalf("completion times = %v, want %v", completed, want)
+		}
+	}
+	if drawn != len(draws) {
+		t.Fatalf("drew %d service samples, want %d", drawn, len(draws))
+	}
+}
+
 func TestProcessorPanics(t *testing.T) {
 	sim := newSim(t)
 	tests := []struct {
@@ -174,6 +295,22 @@ func TestProcessorPanics(t *testing.T) {
 		{name: "negative budget", cfg: ProcessorConfig{Name: "x", Budget: -1}},
 		{name: "negative service", cfg: ProcessorConfig{Name: "x", ServiceMs: -1}},
 		{name: "rate without source", cfg: ProcessorConfig{Name: "x", ServiceRate: 1}},
+		{name: "negative class service", cfg: ProcessorConfig{
+			Name:         "x",
+			ClassService: map[TaskClass]ClassService{TaskActivity: {ServiceMs: -1}},
+		}},
+		{name: "negative class rate", cfg: ProcessorConfig{
+			Name:         "x",
+			ClassService: map[TaskClass]ClassService{TaskActivity: {ServiceRate: -1}},
+		}},
+		{name: "non-finite class rate", cfg: ProcessorConfig{
+			Name:         "x",
+			ClassService: map[TaskClass]ClassService{TaskActivity: {ServiceRate: math.Inf(1)}},
+		}},
+		{name: "class rate without source", cfg: ProcessorConfig{
+			Name:         "x",
+			ClassService: map[TaskClass]ClassService{TaskActivity: {ServiceRate: 1}},
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -185,4 +322,21 @@ func TestProcessorPanics(t *testing.T) {
 			NewProcessor(sim, tt.cfg)
 		})
 	}
+}
+
+func TestProcessorClassServicePanicNamesProcessor(t *testing.T) {
+	sim := newSim(t)
+	defer func() {
+		r := recover()
+		if r == nil {
+			t.Fatal("expected panic")
+		}
+		if msg, ok := r.(string); !ok || !strings.Contains(msg, "class-svc") {
+			t.Fatalf("panic %q does not name the processor", r)
+		}
+	}()
+	NewProcessor(sim, ProcessorConfig{
+		Name:         "class-svc",
+		ClassService: map[TaskClass]ClassService{TaskActivity: {ServiceRate: 1}},
+	})
 }
