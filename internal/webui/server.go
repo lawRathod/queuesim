@@ -17,7 +17,7 @@ import (
 	"strings"
 
 	"github.com/lawRathod/queuesim/godes/seed"
-	"github.com/lawRathod/queuesim/internal/lab"
+	"github.com/lawRathod/queuesim/lab"
 )
 
 //go:embed assets

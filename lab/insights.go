@@ -22,7 +22,7 @@ func pct(v float64) string {
 // temporalInsights applies a small, deterministic rule set to the run's
 // numbers. Each rule states a mechanism consequence, not a judgement: the
 // dashboard should teach, not flatter.
-func temporalInsights(vals map[string]float64, metrics []Metric, tb *traceBuilder, peakBacklog, peakHeadAge float64) []Insight {
+func temporalInsights(vals map[string]float64, metrics []Metric, tb *Trace, peakBacklog, peakHeadAge float64) []Insight {
 	var out []Insight
 
 	aps := metricLookup(metrics, "attempts_per_start")
@@ -34,8 +34,8 @@ func temporalInsights(vals map[string]float64, metrics []Metric, tb *traceBuilde
 	completed := metricLookup(metrics, "completed")
 	started := metricLookup(metrics, "started")
 	failed := metricLookup(metrics, "failed")
-	parkedAct := tb.mean("act_pollers")
-	inflightAct := tb.mean("act_inflight")
+	parkedAct := tb.Mean("act_pollers")
+	inflightAct := tb.Mean("act_inflight")
 
 	if peakBacklog > 0 && dispatch > 0 && arrival > dispatch {
 		out = append(out, Insight{
@@ -131,7 +131,7 @@ func temporalInsights(vals map[string]float64, metrics []Metric, tb *traceBuilde
 }
 
 // tasqueueInsights is the Tasqueue counterpart.
-func tasqueueInsights(vals map[string]float64, metrics []Metric, tb *traceBuilder, peakBacklog float64) []Insight {
+func tasqueueInsights(vals map[string]float64, metrics []Metric, tb *Trace, peakBacklog float64) []Insight {
 	var out []Insight
 	started := metricLookup(metrics, "started")
 	completed := metricLookup(metrics, "completed")

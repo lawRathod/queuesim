@@ -566,9 +566,15 @@ const DIAGRAMS = {
 
 function initDiagram() {
   const spec = DIAGRAMS[state.result.model];
+  const card = $('#diagram-card');
   const holder = $('#diagram');
   holder.innerHTML = '';
-  if (!spec) return;
+  state.diagram = null;
+  if (!spec) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
 
   const svg = svgEl('svg', { viewBox: `0 0 ${spec.w} ${spec.h}`, role: 'img', 'aria-label': 'Live mechanism map' });
   const defs = svgEl('defs');

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lawRathod/queuesim/internal/lab"
+	"github.com/lawRathod/queuesim/lab"
 )
 
 func newTestServer(t *testing.T) *httptest.Server {

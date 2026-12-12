@@ -2,11 +2,22 @@
 // inspectable experiments for the web UI and the CLI.
 //
 // A Scenario is a named preset plus the knob surface a visitor may turn.
-// Running one builds the model, samples its live state once per stride,
-// and returns a JSON-ready trace: the timeline (T + V), the final summary,
-// and the determinism digest. Sampling is read-only by construction (the
-// model's Snapshot methods draw no RNG and mutate nothing), so a run with
-// the UI's sampler attached is bit-identical to one without it.
+// Register adds one to the process-wide catalog used by Execute, Sweep,
+// Catalog, the CLI, and the dashboard. The built-in Temporal and Tasqueue
+// scenarios register through the same public path, so a researcher's binary
+// can put its own model beside them:
+//
+//	func main() {
+//		lab.Register(myScenario)
+//		cli.Main()
+//	}
+//
+// Running a scenario builds the model, samples its live state once per stride,
+// and returns a JSON-ready trace: the timeline (T + V), the final summary, and
+// the determinism digest. NewTrace is the public sampler for custom models.
+// Sampling is read-only by construction (the model's snapshot methods draw no
+// RNG and mutate nothing), so a run with the UI's sampler attached is
+// bit-identical to one without it.
 package lab
 
 // Knob is one adjustable parameter, rendered as a control in the web UI.

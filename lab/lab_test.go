@@ -119,7 +119,7 @@ func TestSameConfigSameDigestAndTrace(t *testing.T) {
 // model: a plain run and a lab run (which attaches a tick hook) share a digest.
 func TestSnapshotHookIsNeutral(t *testing.T) {
 	info := scenarios["throttle"]
-	vals := effectiveValues(info.defs, info.preset, map[string]float64{"arrival_rate": 12})
+	vals := effectiveValues(info.Knobs, info.Preset, map[string]float64{"arrival_rate": 12})
 	cfg := applyTemporal(vals)
 	cfg.Seed = 42
 	plain, err := temporal.NewTopology(cfg)
@@ -227,7 +227,7 @@ func TestSweepRejectsDSTSEED(t *testing.T) {
 
 func TestTemporalSnapshotFieldsAreSane(t *testing.T) {
 	info := scenarios["bottleneck"]
-	vals := effectiveValues(info.defs, info.preset, nil)
+	vals := effectiveValues(info.Knobs, info.Preset, nil)
 	cfg := applyTemporal(vals)
 	cfg.Seed = 42
 	top, err := temporal.NewTopology(cfg)

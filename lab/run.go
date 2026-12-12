@@ -10,17 +10,38 @@ import (
 	"github.com/lawRathod/queuesim/models/temporal"
 )
 
-// traceBuilder accumulates a downsampled timeline. It samples at most
+// allSeries is every built-in series. Built-in runs sample the full set so
+// their exported traces keep the historical shape (all series present, zero
+// for the ones a model does not use).
+var allSeries = append(append([]SeriesMeta{}, temporalSeries...), tasqueueSeries...)
+
+// Trace accumulates a downsampled timeline. It samples at most
 // ~maxFrames points regardless of the simulation's native tick cadence.
-type traceBuilder struct {
-	stride int64
+type Trace struct {
+	// Stride is the sampling interval in simulated milliseconds.
+	Stride int64
+	// T holds each sampled simulated time.
+	T []int64
+	// V maps every series key to one value per frame in T.
+	V      map[string][]float64
 	next   int64
-	t      []int64
-	v      map[string][]float64
 	keys   []string
+	series []SeriesMeta
 }
 
-func newTrace(series []SeriesMeta, horizonMs int64) *traceBuilder {
+// NewTrace creates a timeline over series for a run of horizonMs. It samples
+// at most about maxFrames points no matter how fine the pump cadence is.
+func NewTrace(series []SeriesMeta, horizonMs int64) *Trace {
+	return newTrace(series, series, horizonMs)
+}
+
+// newBuiltinTrace keeps the historical JSON shape of the built-in scenarios:
+// both models' series appear in V, zero for the unused ones.
+func newBuiltinTrace(series []SeriesMeta, horizonMs int64) *Trace {
+	return newTrace(series, allSeries, horizonMs)
+}
+
+func newTrace(series, fill []SeriesMeta, horizonMs int64) *Trace {
 	stride := int64(1)
 	if horizonMs > 0 {
 		if s := horizonMs / maxFrames; s > 1 {
@@ -33,32 +54,33 @@ func newTrace(series []SeriesMeta, horizonMs int64) *traceBuilder {
 		keys = append(keys, s.Key)
 		v[s.Key] = nil
 	}
-	return &traceBuilder{stride: stride, t: make([]int64, 0, maxFrames+2), v: v, keys: keys}
+	return &Trace{Stride: stride, T: make([]int64, 0, maxFrames+2), V: v, keys: keys, series: fill}
 }
 
-// maybe samples at nowMs when the stride has elapsed, calling frame to read
-// the model state.
-func (b *traceBuilder) maybe(nowMs int64, frame func() map[string]float64) {
+// Maybe samples at nowMs when the stride has elapsed, calling frame to read
+// the model state. frame must be a pure read.
+func (b *Trace) Maybe(nowMs int64, frame func() map[string]float64) {
 	if nowMs < b.next {
 		return
 	}
 	b.add(nowMs, frame())
-	b.next = nowMs + b.stride
+	b.next = nowMs + b.Stride
 }
 
-func (b *traceBuilder) add(nowMs int64, vals map[string]float64) {
-	b.t = append(b.t, nowMs)
+func (b *Trace) add(nowMs int64, vals map[string]float64) {
+	b.T = append(b.T, nowMs)
 	for _, k := range b.keys {
-		b.v[k] = append(b.v[k], vals[k])
+		b.V[k] = append(b.V[k], vals[k])
 	}
 }
 
-// finish derives per-second rates from the counter timelines. Deltas are
+// Finish derives per-second rates from the counter timelines. rateSources
+// maps each rate series key to its cumulative counter key. Deltas are
 // measured over a trailing window (about 1/50th of the trace ceiling 64
 // samples) so rare events — a single arrival between two samples — read as
 // a rate instead of a 0/1000 spike.
-func (b *traceBuilder) finish(rateSources map[string]string) {
-	n := len(b.t)
+func (b *Trace) Finish(rateSources map[string]string) {
+	n := len(b.T)
 	win := n / 50
 	if win < 1 {
 		win = 1
@@ -67,33 +89,34 @@ func (b *traceBuilder) finish(rateSources map[string]string) {
 		win = 64
 	}
 	for dst, src := range rateSources {
-		srcVals := b.v[src]
+		srcVals := b.V[src]
 		out := make([]float64, len(srcVals))
 		for i := 0; i < len(srcVals); i++ {
 			j := i - win
 			if j < 0 {
 				j = 0
 			}
-			dt := float64(b.t[i]-b.t[j]) / 1000
+			dt := float64(b.T[i]-b.T[j]) / 1000
 			if dt > 0 {
 				out[i] = (srcVals[i] - srcVals[j]) / dt
 			}
 		}
-		b.v[dst] = out
+		b.V[dst] = out
 	}
 	// Rate series are not in the sampling key set; initialize any that a
 	// very short run left nil so JSON always carries an array.
-	for _, s := range append(temporalSeries, tasqueueSeries...) {
-		if _, ok := b.v[s.Key]; !ok {
-			b.v[s.Key] = make([]float64, len(b.t))
+	for _, s := range b.series {
+		if _, ok := b.V[s.Key]; !ok {
+			b.V[s.Key] = make([]float64, len(b.T))
 		}
 	}
 }
 
-func (b *traceBuilder) peak(keys ...string) float64 {
+// Peak returns the largest value across keys.
+func (b *Trace) Peak(keys ...string) float64 {
 	var max float64
 	for _, k := range keys {
-		for _, v := range b.v[k] {
+		for _, v := range b.V[k] {
 			if v > max {
 				max = v
 			}
@@ -102,14 +125,14 @@ func (b *traceBuilder) peak(keys ...string) float64 {
 	return max
 }
 
-// peakSum returns the maximum value of the per-frame sum of keys — the
+// PeakSum returns the maximum value of the per-frame sum of keys — the
 // total backlog at one instant, not the largest single queue.
-func (b *traceBuilder) peakSum(keys ...string) float64 {
+func (b *Trace) PeakSum(keys ...string) float64 {
 	var max float64
-	for i := range b.t {
+	for i := range b.T {
 		var sum float64
 		for _, k := range keys {
-			if a := b.v[k]; a != nil {
+			if a := b.V[k]; a != nil {
 				sum += a[i]
 			}
 		}
@@ -120,9 +143,9 @@ func (b *traceBuilder) peakSum(keys ...string) float64 {
 	return max
 }
 
-// mean returns the average of a sampled series (0 for an empty series).
-func (b *traceBuilder) mean(key string) float64 {
-	a := b.v[key]
+// Mean returns the average of a sampled series (0 for an empty series).
+func (b *Trace) Mean(key string) float64 {
+	a := b.V[key]
 	if len(a) == 0 {
 		return 0
 	}
@@ -147,9 +170,9 @@ func executeTemporal(vals map[string]float64, requestedSeed int64) (out *Run, er
 	if err != nil {
 		return nil, err
 	}
-	tb := newTrace(temporalSeries, cfg.SimEndMs)
+	tb := newBuiltinTrace(temporalSeries, cfg.SimEndMs)
 	top.System().AddTickHook(func(now core.SimTime) {
-		tb.maybe(now.Int64(), func() map[string]float64 {
+		tb.Maybe(now.Int64(), func() map[string]float64 {
 			s := top.Snapshot()
 			return map[string]float64{
 				"wf_depth":          float64(s.WfDepth),
@@ -185,19 +208,19 @@ func executeTemporal(vals map[string]float64, requestedSeed int64) (out *Run, er
 	start := time.Now()
 	res := top.Run()
 	wall := time.Since(start).Milliseconds()
-	tb.finish(temporalRateSources)
+	tb.Finish(temporalRateSources)
 
 	st := res.Stats
 	// Rates use the pump window, not Result.TailEndMs: long-poll expiries
 	// can push the tail far past the horizon and would understate goodput.
 	elapsed := int64(vals["sim_end_ms"])
-	if n := len(tb.t); n > 0 {
-		elapsed = tb.t[n-1]
+	if n := len(tb.T); n > 0 {
+		elapsed = tb.T[n-1]
 	}
 	rates := st.Rates(elapsed)
 
-	peakBacklog := tb.peakSum("wf_depth", "act_depth", "child_depth")
-	peakHeadAge := tb.peak("wf_head_age_ms", "act_head_age_ms", "child_head_age_ms")
+	peakBacklog := tb.PeakSum("wf_depth", "act_depth", "child_depth")
+	peakHeadAge := tb.Peak("wf_head_age_ms", "act_head_age_ms", "child_head_age_ms")
 
 	metrics := []Metric{
 		{Key: "started", Label: "Workflows started", Value: float64(st.Started), Unit: "wf", Precision: 0,
@@ -249,8 +272,8 @@ func executeTemporal(vals map[string]float64, requestedSeed int64) (out *Run, er
 		Annotations: temporalAnnotations(vals),
 		Series:      temporalSeries,
 		Charts:      temporalCharts,
-		T:           tb.t,
-		V:           tb.v,
+		T:           tb.T,
+		V:           tb.V,
 		Metrics:     metrics,
 		Percentiles: pcts,
 		Status:      status,
@@ -275,9 +298,9 @@ func executeTasqueue(vals map[string]float64, requestedSeed int64) (out *Run, er
 	if err != nil {
 		return nil, err
 	}
-	tb := newTrace(tasqueueSeries, cfg.SimEndMs)
+	tb := newBuiltinTrace(tasqueueSeries, cfg.SimEndMs)
 	top.System().AddTickHook(func(now core.SimTime) {
-		tb.maybe(now.Int64(), func() map[string]float64 {
+		tb.Maybe(now.Int64(), func() map[string]float64 {
 			s := top.Snapshot()
 			return map[string]float64{
 				"queue_depth":      float64(s.QueueDepth),
@@ -301,10 +324,10 @@ func executeTasqueue(vals map[string]float64, requestedSeed int64) (out *Run, er
 	start := time.Now()
 	res := top.Run()
 	wall := time.Since(start).Milliseconds()
-	tb.finish(tasqueueRateSources)
+	tb.Finish(tasqueueRateSources)
 
 	st := res.Stats
-	peakBacklog := tb.peakSum("queue_depth", "dispatch_depth", "timer_depth")
+	peakBacklog := tb.PeakSum("queue_depth", "dispatch_depth", "timer_depth")
 
 	metrics := []Metric{
 		{Key: "started", Label: "Jobs started", Value: float64(st.Started), Unit: "jobs", Precision: 0,
@@ -350,8 +373,8 @@ func executeTasqueue(vals map[string]float64, requestedSeed int64) (out *Run, er
 		Annotations: nil,
 		Series:      tasqueueSeries,
 		Charts:      tasqueueCharts,
-		T:           tb.t,
-		V:           tb.v,
+		T:           tb.T,
+		V:           tb.V,
 		Metrics:     metrics,
 		Percentiles: pcts,
 		Digest:      res.Digest,
@@ -374,8 +397,8 @@ func temporalAnnotations(vals map[string]float64) []Annotation {
 	return out
 }
 
-func runNotes(tb *traceBuilder, r *Run) []string {
-	notes := []string{fmt.Sprintf("Sampled every %d simulated ms (%d points).", tb.stride, len(tb.t))}
+func runNotes(tb *Trace, r *Run) []string {
+	notes := []string{fmt.Sprintf("Sampled every %d simulated ms (%d points).", tb.Stride, len(tb.T))}
 	if g, ok := seed.Global(); ok {
 		notes = append(notes, fmt.Sprintf("DSTSEED=%d is set and overrides the seed field.", g))
 	}
@@ -388,23 +411,36 @@ func Execute(req Request) (*Run, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown scenario %q", req.Scenario)
 	}
-	if err := validateKnobs(sc.defs, req.Knobs); err != nil {
+	if err := validateKnobs(sc.Knobs, req.Knobs); err != nil {
 		return nil, err
 	}
-	vals := effectiveValues(sc.defs, sc.preset, req.Knobs)
-	if err := validateKnobs(sc.defs, vals); err != nil {
+	vals := effectiveValues(sc.Knobs, sc.Preset, req.Knobs)
+	if err := validateKnobs(sc.Knobs, vals); err != nil {
 		return nil, err
 	}
-	requested := sc.defaultSeed
+	requested := sc.DefaultSeed
 	if req.Seed != nil {
 		requested = *req.Seed
 	}
-	r, err := sc.run(vals, requested)
+	requested = seed.Resolve(requested)
+	r, err := sc.Run(vals, requested)
 	if err != nil {
 		return nil, err
 	}
-	r.Scenario = sc.id
+	if r == nil {
+		return nil, fmt.Errorf("scenario %q returned no run", sc.ID)
+	}
+	r.Scenario = sc.ID
 	r.Knobs = vals
+	if r.Model == "" {
+		r.Model = sc.Model
+	}
+	if r.Series == nil {
+		r.Series = sc.Series
+	}
+	if r.Charts == nil {
+		r.Charts = sc.Charts
+	}
 	return r, nil
 }
 
