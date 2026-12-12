@@ -1,0 +1,7 @@
+{
+  "name": "mm1",
+  "time_unit": "ms",
+  "classes": [{"name": "job", "arrival": {"dist": "exp", "mean": 125}}],
+  "stations": [{"name": "q", "servers": 1, "service": {"job": {"dist": "exp", "mean": 100}}}],
+  "routing": {"job": {"source": {"q": 1}, "q": {"sink": 1}}}
+}
