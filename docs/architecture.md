@@ -68,7 +68,7 @@ monitoring, the DOT schematic, and lifecycle management for free.
 
 - `models/temporal` builds matching and history services with their own
   mechanism-faithful components (`MatchQueue`, `worker.Pool`, history shards,
-  sticky queues). See [models.md](models.md).
+  sticky queues). See [the Temporal and Tasqueue case studies](https://lawrathod.github.io/queuesim/docs/library/case-studies/).
 - `models/tasqueue` builds a broker queue and a polling worker fleet on the
   library primitives.
 
