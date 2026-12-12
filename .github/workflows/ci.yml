@@ -19,6 +19,19 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Test
-        run: go test -count=1 -timeout 300s ./...
+        run: go test -count=1 -timeout 300s $(go list ./... | grep -v /validation$)
       - name: Build the CLI
         run: go build -trimpath -o /tmp/queuesim ./cmd/queuesim && /tmp/queuesim list >/dev/null
+
+  # The validation suite compares long simulations with queueing theory and
+  # is CPU-bound, so it runs beside the unit tests instead of after them.
+  validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache: true
+      - name: Validate against theory
+        run: go test -count=1 -timeout 600s -v ./validation
