@@ -20,10 +20,10 @@ vet:
 	$(GO) vet ./...
 
 fmt:
-	gofmt -w cmd internal lab cli model models godes examples experiment validation spec
+	gofmt -w cmd internal lab cli model models godes examples experiment validation spec analytic
 
 fmt-check:
-	@out=$$(gofmt -l cmd internal lab cli model models godes examples experiment validation spec | grep -v '^$$' || true); \
+	@out=$$(gofmt -l cmd internal lab cli model models godes examples experiment validation spec analytic | grep -v '^$$' || true); \
 	if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 
 check: fmt-check vet test
