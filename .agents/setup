@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Prepare a fresh orb for queuesim: install the Go toolchain CI pins and warm
+# the build cache so the first agent command does not pay for compilation.
+# Idempotent: a warm snapshot skips the download and re-warms only what changed.
+set -euo pipefail
+
+GO_VERSION="1.25.14"
+GO_SHA256_AMD64="a21ae5633a269bcd7e90cf767e48225633795e99d831742cbf3397064fee7712"
+GO_SHA256_ARM64="9bf234ea70ffec9347fdf6b22ce4add51717d3386a38a441e8c8743fceb5eaee"
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+step_start=0
+step() {
+  step_start=$(date +%s%N)
+  printf '\n==> %s\n' "$*"
+}
+done_step() {
+  printf '    %d ms\n' "$(( ($(date +%s%N) - step_start) / 1000000 ))"
+}
+
+failures=0
+run_optional() {
+  local label="$1"
+  shift
+  step "$label"
+  if "$@"; then
+    echo "ok"
+  else
+    echo "WARNING: $label failed; continuing so the toolchain snapshot still publishes."
+    failures=$((failures + 1))
+  fi
+  done_step
+}
+
+if [ "$(uname -s)" != "Linux" ]; then
+  echo "queuesim orb setup supports Linux only, got $(uname -s)" >&2
+  exit 1
+fi
+case "$(uname -m)" in
+  x86_64 | amd64) go_arch="amd64"; go_sha256="$GO_SHA256_AMD64" ;;
+  aarch64 | arm64) go_arch="arm64"; go_sha256="$GO_SHA256_ARM64" ;;
+  *)
+    echo "queuesim orb setup does not support architecture $(uname -m)" >&2
+    exit 1
+    ;;
+esac
+
+step "Go ${GO_VERSION}"
+go_bin="/usr/local/go/bin/go"
+if [ -x "$go_bin" ] && "$go_bin" version 2>/dev/null | grep -q "go${GO_VERSION} "; then
+  echo "already installed: $("$go_bin" version)"
+else
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  url="https://go.dev/dl/go${GO_VERSION}.linux-${go_arch}.tar.gz"
+  echo "downloading ${url}"
+  curl -fsSL --compressed -o "$tmp/go.tar.gz" "$url"
+  printf '%s  %s\n' "$go_sha256" "$tmp/go.tar.gz" | sha256sum -c -
+  sudo rm -rf /usr/local/go
+  sudo tar -C /usr/local -xzf "$tmp/go.tar.gz"
+  rm -rf "$tmp"
+  trap - EXIT
+fi
+# /usr/local/bin is on the default PATH for every shell and supervised service,
+# so no profile edit is needed to make the toolchain visible after a snapshot.
+sudo ln -sfn /usr/local/go/bin/go /usr/local/bin/go
+sudo ln -sfn /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+go version
+done_step
+
+step "Go modules"
+go mod download
+done_step
+
+build_ok=0
+step "Build packages (warm cache)"
+if go build ./...; then
+  echo "ok"
+  build_ok=1
+else
+  echo "WARNING: go build ./... failed; continuing so the toolchain snapshot still publishes."
+  failures=$((failures + 1))
+fi
+done_step
+
+run_optional "Vet packages (warm cache)" go vet ./...
+
+run_optional "Compile tests without running them" go test -run='^$' -count=1 ./...
+
+if [ "$build_ok" -eq 1 ]; then
+  run_optional "Build the CLI" make build
+else
+  echo
+  echo "Skipping the CLI build because go build ./... failed."
+fi
+
+if [ "$failures" -ne 0 ]; then
+  cat <<'EOF'
+
+WARNING: one or more steps failed. The Go toolchain is installed and the cache
+is warmed as far as this checkout allows, but the repository does not fully
+compile. Fix the build, then rerun .agents/setup to finish warming it.
+EOF
+fi

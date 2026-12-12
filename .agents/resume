@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Fast wake check for queuesim orbs. The toolchain lives in the snapshot; only
+# surface a missing install so it can be repaired before work starts.
+set -euo pipefail
+
+if ! command -v go >/dev/null 2>&1; then
+  echo "queuesim: go is not on PATH; run .agents/setup in the repository" >&2
+  exit 1
+fi
+go version >/dev/null
