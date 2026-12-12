@@ -52,6 +52,9 @@ const (
 	defaultReplications = 30
 	defaultConfidence   = 0.95
 	defaultCompletions  = 20_000
+	// maxDefaultHorizonMs caps the default horizon: the simulator steps
+	// every millisecond, so a slow model would otherwise take minutes.
+	maxDefaultHorizonMs = 1_000_000
 	openDelayBudget     = 1_000_000
 	clockFloorMs        = 10
 )
@@ -101,8 +104,8 @@ func (b Backend) Check(r *spec.Resolved) []spec.Refusal {
 
 // Solve runs the replications and summarizes each measure. Replications 0
 // means 30 and Confidence 0 means 0.95. Horizon 0 picks a run long enough for
-// about 20,000 completions at the reference point, and Warmup 0 discards the
-// first tenth of the horizon.
+// about 20,000 completions at the reference point, capped at 1,000,000 ms with
+// a note, and Warmup 0 discards the first tenth of the horizon.
 func (b Backend) Solve(r *spec.Resolved, opt spec.Options) (*spec.Result, error) {
 	if refs := b.Check(r); len(refs) > 0 {
 		return nil, refuseError(refs)
@@ -144,6 +147,11 @@ func (b Backend) Solve(r *spec.Resolved, opt spec.Options) (*spec.Result, error)
 		})
 	}
 	res.Notes = lowServiceNotes(r, cfg.scale)
+	if cfg.cappedFrom > 0 {
+		res.Notes = append(res.Notes, fmt.Sprintf(
+			"default horizon capped at %d ms, about %.0f completions at the reference point instead of %d; set Horizon for tighter intervals",
+			maxDefaultHorizonMs, defaultCompletions*float64(maxDefaultHorizonMs)/float64(cfg.cappedFrom), defaultCompletions))
+	}
 	return res, nil
 }
 
@@ -168,7 +176,10 @@ type runOptions struct {
 	confidence   float64
 	scale        float64
 	horizonMs    int64
-	warmupMs     int64
+	// cappedFrom is the default horizon in ms before maxDefaultHorizonMs
+	// cut it, or 0 when it was not cut.
+	cappedFrom int64
+	warmupMs   int64
 }
 
 func makeRunConfig(r *spec.Resolved, opt spec.Options) (runOptions, error) {
@@ -199,6 +210,10 @@ func makeRunConfig(r *spec.Resolved, opt spec.Options) (runOptions, error) {
 	horizonMs, err := toMs(horizon, cfg.scale)
 	if err != nil {
 		return runOptions{}, fmt.Errorf("simulate: Horizon %v: %w", horizon, err)
+	}
+	if opt.Horizon == 0 && horizonMs > maxDefaultHorizonMs {
+		cfg.cappedFrom = horizonMs
+		horizonMs = maxDefaultHorizonMs
 	}
 	warmup := opt.Warmup
 	if warmup == 0 {

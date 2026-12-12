@@ -144,8 +144,16 @@ func TestMakeRunConfigDefaults(t *testing.T) {
 	if cfg.replications != 30 || cfg.confidence != 0.95 {
 		t.Errorf("defaults = %d reps at %v confidence, want 30 at 0.95", cfg.replications, cfg.confidence)
 	}
-	if cfg.horizonMs != 2_500_000 || cfg.warmupMs != 250_000 {
-		t.Errorf("horizon/warmup = %d/%d ms, want 2500000/250000", cfg.horizonMs, cfg.warmupMs)
+	// 20,000 arrivals at 0.008/ms is 2,500,000 ms, over the default cap.
+	if cfg.horizonMs != 1_000_000 || cfg.warmupMs != 100_000 || cfg.cappedFrom != 2_500_000 {
+		t.Errorf("horizon/warmup/cappedFrom = %d/%d/%d ms, want 1000000/100000/2500000", cfg.horizonMs, cfg.warmupMs, cfg.cappedFrom)
+	}
+	explicit, err := makeRunConfig(r, spec.Options{Horizon: 3_000_000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if explicit.horizonMs != 3_000_000 || explicit.cappedFrom != 0 {
+		t.Errorf("explicit horizon = %d ms, cappedFrom %d; want 3000000 and not capped", explicit.horizonMs, explicit.cappedFrom)
 	}
 
 	rs := mustResolve(t, unitSeconds, nil)
@@ -153,8 +161,8 @@ func TestMakeRunConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if scfg.scale != 1000 || scfg.horizonMs != 20_000_000 || scfg.warmupMs != 2_000_000 {
-		t.Errorf("seconds defaults = scale %v horizon %d warmup %d, want 1000/20000000/2000000",
+	if scfg.scale != 1000 || scfg.horizonMs != 1_000_000 || scfg.warmupMs != 100_000 || scfg.cappedFrom != 20_000_000 {
+		t.Errorf("seconds defaults = scale %v horizon %d warmup %d, want 1000/1000000/100000 capped from 20000000",
 			scfg.scale, scfg.horizonMs, scfg.warmupMs)
 	}
 }
