@@ -319,10 +319,17 @@ func (s *System) prepareBoundaryNetwork(c *ServiceConnect) (NetworkConfig, error
 }
 
 // registerAutomaticMetrics wires the zero-config per-service queue-depth
-// gauges and throughput counters into the monitor. The metric closures read
-// the BUILT child topologies directly (the real entities), iterating
-// services/queues/workers/processors in sorted order — deterministic,
-// sim-neutral, and immune to under-reporting.
+// gauges, worker/processor throughput counters, per-processor load gauges,
+// and the per-processor sojourn histogram into the monitor. The metric
+// closures read the BUILT child topologies directly (the real entities),
+// iterating services/queues/workers/processors in sorted order —
+// deterministic, sim-neutral, and immune to under-reporting.
+//
+// Each processor gets backlog (InputLen — work delivered but not yet
+// dispatched), inflight, utilization (inflight/budget permille, omitted for
+// an unlimited budget), and sojourn_ms (completion time minus Task.BornMs).
+// The queue-depth gauge alone cannot see work the pump has already moved
+// into a processor's input buffer.
 func (s *System) registerAutomaticMetrics() {
 	for _, svcName := range sortedServices(s.services) {
 		child := s.topo.Child(svcName)
@@ -336,7 +343,28 @@ func (s *System) registerAutomaticMetrics() {
 		}
 		for _, pName := range sortedNames(child.processors) {
 			p := child.processors[pName]
-			s.mon.AddCounter(svcName+"."+pName+".served", func() uint64 { return p.Served() })
+			prefix := svcName + "." + pName
+			s.mon.AddCounter(prefix+".served", func() uint64 { return p.Served() })
+			s.mon.AddGauge(prefix+".backlog", func() int64 { return int64(p.InputLen()) })
+			s.mon.AddGauge(prefix+".inflight", func() int64 { return int64(p.InFlight()) })
+			if _, ok := monitor.UtilizationPermille(0, p.Budget()); ok {
+				s.mon.AddGauge(prefix+".utilization", func() int64 {
+					v, _ := monitor.UtilizationPermille(p.InFlight(), p.Budget())
+					return v
+				})
+			}
+			// The completion hook appends; the monitor's value-batch
+			// sampler drains at each Sample. The final Sample after Run
+			// covers completions in the tail past the last pump tick.
+			var sojourn []int64
+			p.OnComplete(func(task Task, at core.SimTime) {
+				sojourn = append(sojourn, at.Int64()-task.BornMs)
+			})
+			s.mon.AddHistogram(prefix+".sojourn_ms", func() []int64 {
+				batch := sojourn
+				sojourn = nil
+				return batch
+			})
 		}
 	}
 }
@@ -361,7 +389,11 @@ func (s *System) Run() Result {
 	}
 	s.ran = true
 	s.topo.Run()
-	res := Result{SimEndMs: s.sim.Now().Int64()}
+	end := s.cfg.SimEndMs
+	if end <= 0 {
+		end = 1_000_000
+	}
+	res := Result{SimEndMs: end, TailEndMs: s.sim.Now().Int64()}
 	if s.mon != nil {
 		// Final sample at true exhaustion (the last pump tick precedes the
 		// tail events): drains pending histogram batches and refreshes
@@ -374,12 +406,20 @@ func (s *System) Run() Result {
 	return res
 }
 
-// Result is the finalized outcome of a System run: the ending sim time and
-// the deterministic monitor metrics (empty when monitoring is disabled).
+// Result is the finalized outcome of a System run: the configured horizon,
+// the actual tail time, and the deterministic monitor metrics (empty when
+// monitoring is disabled).
 type Result struct {
+	// SimEndMs is the configured simulation horizon (SystemConfig.SimEndMs,
+	// default 1_000_000) — the time the model was asked to run to, not the
+	// time the last tail event happened to fire.
 	SimEndMs int64
-	Metrics  monitor.Metrics
-	Digest   string
+	// TailEndMs is the sim time at which the last scheduled event ran after
+	// the pump stopped (queue exhaustion). It is >= SimEndMs when tail
+	// events fired past the horizon.
+	TailEndMs int64
+	Metrics   monitor.Metrics
+	Digest    string
 }
 
 // Monitor returns the System's monitor (nil until Build, and nil when

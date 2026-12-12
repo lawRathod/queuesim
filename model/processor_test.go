@@ -141,6 +141,29 @@ func TestProcessorDeterminism(t *testing.T) {
 	}
 }
 
+func TestProcessorCompletionHook(t *testing.T) {
+	sim := newSim(t)
+	p := NewProcessor(sim, ProcessorConfig{Name: "svc", Budget: 2, ServiceMs: 5})
+	if p.Budget() != 2 {
+		t.Fatalf("Budget=%d want 2", p.Budget())
+	}
+	var ids []uint64
+	var at []int64
+	p.OnComplete(func(task Task, completed core.SimTime) {
+		ids = append(ids, task.ID)
+		at = append(at, completed.Int64())
+	})
+	p.Enqueue([]Task{{ID: 7, Attempt: 1, BornMs: 1}, {ID: 8, Attempt: 1, BornMs: 2}})
+	p.Tick(sim.Now())
+	sim.Advance(6) // both complete at t=5
+	if len(ids) != 2 || ids[0] != 7 || ids[1] != 8 {
+		t.Fatalf("completion ids = %v, want [7 8]", ids)
+	}
+	if len(at) != 2 || at[0] != 5 || at[1] != 5 {
+		t.Fatalf("completion times = %v, want [5 5]", at)
+	}
+}
+
 func TestProcessorPanics(t *testing.T) {
 	sim := newSim(t)
 	tests := []struct {

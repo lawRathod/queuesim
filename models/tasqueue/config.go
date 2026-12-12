@@ -37,7 +37,7 @@ type Config struct {
 	// 0 disables the burst inflow entirely.
 	BurstCount int
 	// SimEndMs is the pump horizon; the sim runs to queue exhaustion past
-	// it (post-horizon tail events fire), so Result.SimEndMs is the true
+	// it (post-horizon tail events fire), and Result.TailEndMs is the true
 	// ending clock.
 	SimEndMs int64
 

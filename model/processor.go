@@ -41,6 +41,9 @@ type Processor struct {
 	inflight int
 	served   uint64
 	dropped  uint64
+	// onComplete runs once per completed service with the task and its
+	// completion time, before the task is forwarded downstream.
+	onComplete []func(Task, core.SimTime)
 }
 
 // ProcessorOut is one output edge from a processor.
@@ -80,6 +83,21 @@ func (p *Processor) InputLen() int { return len(p.input) }
 
 // InFlight returns the number of tasks currently being serviced.
 func (p *Processor) InFlight() int { return p.inflight }
+
+// Budget returns the configured in-flight budget (0 = unlimited).
+func (p *Processor) Budget() int { return p.cfg.Budget }
+
+// OnComplete registers a callback invoked once per completed service, with
+// the task and its completion time. Callbacks run in registration order,
+// before the task is forwarded to the processor's output edges. They must be
+// read-only observers: they run on the simulation path, so they may not
+// mutate the simulation, draw RNG, or schedule events.
+func (p *Processor) OnComplete(fn func(Task, core.SimTime)) {
+	if fn == nil {
+		panic("model: OnComplete requires a non-nil func")
+	}
+	p.onComplete = append(p.onComplete, fn)
+}
 
 // Served returns the total number of completed (serviced) tasks.
 func (p *Processor) Served() uint64 { return p.served }
@@ -129,12 +147,16 @@ func (p *Processor) Tick(now core.SimTime) {
 	}
 }
 
-// complete finalizes one service: decrements in-flight and forwards the
-// task through every output edge (through the edge's network when set).
+// complete finalizes one service: decrements in-flight, notifies completion
+// observers, and forwards the task through every output edge (through the
+// edge's network when set).
 func (p *Processor) complete(task Task) {
 	now := p.sim.Now()
 	p.inflight--
 	p.served++
+	for _, fn := range p.onComplete {
+		fn(task, now)
+	}
 	for _, out := range p.outputs {
 		if out.net != nil {
 			if !out.net.Transmit(task, now) {

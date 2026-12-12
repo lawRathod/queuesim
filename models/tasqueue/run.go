@@ -56,9 +56,12 @@ type Result struct {
 	// is disabled; Digest is the deterministic serialization of Metrics).
 	Metrics monitor.Metrics
 	Digest  string
-	// SimEndMs is the ending simulation time (queue exhaustion, not the
-	// configured horizon when tail events fire past it).
+	// SimEndMs is the configured simulation horizon (not the later time at
+	// which a post-horizon tail event happened to fire).
 	SimEndMs int64
+	// TailEndMs is when the last post-horizon tail event ran (>= SimEndMs
+	// when tail events fired past the horizon).
+	TailEndMs int64
 }
 
 // Topology is the thin execution handle over a built model.System: it owns
@@ -90,10 +93,11 @@ func (t *Topology) Run() Result {
 	}
 	res := t.sys.Run()
 	return Result{
-		Stats:    t.rt.stats,
-		Metrics:  res.Metrics,
-		Digest:   res.Digest,
-		SimEndMs: res.SimEndMs,
+		Stats:     t.rt.stats,
+		Metrics:   res.Metrics,
+		Digest:    res.Digest,
+		SimEndMs:  res.SimEndMs,
+		TailEndMs: res.TailEndMs,
 	}
 }
 

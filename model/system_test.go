@@ -272,6 +272,60 @@ func TestSystemWorkerService(t *testing.T) {
 	}
 }
 
+// TestSystemProcessorLoadAndSojournMetrics is the per-processor observability
+// gate: the pump moves backlog out of the in-port queue into the processor's
+// input buffer, so the automatic gauges must read the processor (backlog,
+// inflight, utilization), not just the emptied queue. The completion hook
+// feeds a sojourn histogram (completion time minus Task.BornMs).
+func TestSystemProcessorLoadAndSojournMetrics(t *testing.T) {
+	sys, _, _ := demoSystem(t, SystemConfig{Seed: 1, PumpMs: 1, SimEndMs: 100})
+	if err := sys.Build(); err != nil {
+		t.Fatal(err)
+	}
+	// Seed the processor's in-port directly: 4 tasks, budget 2, 2 ms each.
+	in := sys.Queue("consumer", "in")
+	for i := 0; i < 4; i++ {
+		in.Add(Task{ID: uint64(i), Attempt: 1})
+	}
+	res := sys.Run()
+
+	for _, name := range []string{
+		"consumer.work.backlog",
+		"consumer.work.inflight",
+		"consumer.work.utilization",
+	} {
+		g, ok := res.Metrics.Gauge(name)
+		if !ok {
+			t.Fatalf("missing automatic processor gauge %q:\n%s", name, res.Digest)
+		}
+		if g.Max <= 0 {
+			t.Fatalf("gauge %s max=%d, want >0 (the processor, not the drained queue, holds the backlog)", name, g.Max)
+		}
+	}
+	if g, _ := res.Metrics.Gauge("consumer.work.backlog"); g.Max != 2 {
+		t.Fatalf("backlog max=%d, want 2 (4 tasks, budget 2)", g.Max)
+	}
+	if g, _ := res.Metrics.Gauge("consumer.work.inflight"); g.Max != 2 {
+		t.Fatalf("inflight max=%d, want 2 (budget)", g.Max)
+	}
+	if g, _ := res.Metrics.Gauge("consumer.work.utilization"); g.Max != 1000 {
+		t.Fatalf("utilization max=%d, want 1000 (2 in flight / budget 2)", g.Max)
+	}
+	if c, ok := res.Metrics.Counter("consumer.work.served"); !ok || c.Value != 4 {
+		t.Fatalf("served counter = %+v, %v; want 4", c, ok)
+	}
+
+	h, ok := res.Metrics.Histogram("consumer.work.sojourn_ms")
+	if !ok {
+		t.Fatalf("missing automatic sojourn histogram:\n%s", res.Digest)
+	}
+	// The first batch completes at t=3 and the second at t=5 (BornMs 0),
+	// so the mean is 4.
+	if h.Count != 4 || h.MaxMs != 5 || h.MeanMs != 4 {
+		t.Fatalf("sojourn = %+v, want count 4 max 5 mean 4", h)
+	}
+}
+
 // TestSystemRunFinalSampleReflectsPostHorizonEvents is the WP3 final-sample
 // gate: the sim runs to queue exhaustion (events past the horizon still
 // fire), and a counter changed only by a post-horizon event must be
@@ -294,6 +348,13 @@ func TestSystemRunFinalSampleReflectsPostHorizonEvents(t *testing.T) {
 	}
 	if got.Value != 1 {
 		t.Fatalf("late counter = %d, want 1 (final sample must read post-horizon state)", got.Value)
+	}
+	// SimEndMs is the requested horizon; the later tail time is separate.
+	if res.SimEndMs != 50 {
+		t.Fatalf("SimEndMs = %d, want the configured horizon 50", res.SimEndMs)
+	}
+	if res.TailEndMs != 55 {
+		t.Fatalf("TailEndMs = %d, want 55 (the last tail event)", res.TailEndMs)
 	}
 }
 

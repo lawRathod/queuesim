@@ -42,12 +42,13 @@ func (t *Topology) Run() Result {
 	res := t.sys.Run()
 	t.rt.finalize()
 	return Result{
-		Stats:    t.rt.stats,
-		Status:   t.rt.status,
-		DrainMs:  t.rt.lastDrainMs,
-		Metrics:  res.Metrics,
-		Digest:   res.Digest,
-		SimEndMs: res.SimEndMs,
+		Stats:     t.rt.stats,
+		Status:    t.rt.status,
+		DrainMs:   t.rt.lastDrainMs,
+		Metrics:   res.Metrics,
+		Digest:    res.Digest,
+		SimEndMs:  res.SimEndMs,
+		TailEndMs: res.TailEndMs,
 	}
 }
 

@@ -130,8 +130,12 @@ type Result struct {
 	// is disabled; Digest is the deterministic serialization of Metrics).
 	Metrics monitor.Metrics
 	Digest  string
-	// SimEndMs is the ending simulation time.
+	// SimEndMs is the configured simulation horizon (not the later time at
+	// which a post-horizon tail event happened to fire).
 	SimEndMs int64
+	// TailEndMs is when the last post-horizon tail event ran (>= SimEndMs
+	// when tail events fired past the horizon).
+	TailEndMs int64
 }
 
 // finalizeStats single-sources the queue-accounted counters (sync/spool/

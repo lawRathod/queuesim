@@ -172,7 +172,7 @@ func TestDeterminismN5(t *testing.T) {
 	t.Logf("determinism digest (run 0): %q", firstDigest)
 	t.Logf("sha256(digest)=%x", sha256.Sum256([]byte(firstDigest)))
 	t.Logf("stats (run 0): %s", firstStats)
-	t.Logf("SimEndMs (queue exhaustion) = %d", firstEnd)
+	t.Logf("SimEndMs (configured horizon) = %d", firstEnd)
 }
 
 // TestDeterminismN5ZeroDraw is the zero-draw determinism gate: a config
