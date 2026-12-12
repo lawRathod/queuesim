@@ -13,6 +13,7 @@ type stationKind int
 const (
 	kindFCFSSingle stationKind = iota
 	kindFCFSMulti
+	kindFCFSOrder
 	kindPS
 	kindDelay
 	kindPriority
@@ -104,6 +105,10 @@ type stationModel struct {
 	services []*phaseService
 	priority []int
 	prioMean []float64
+	// Ordered FCFS multiclass state:
+	maxTasks   int // queue capacity used to size the local state
+	phaseBase  int // first phase slot in the local state
+	phaseSlots int // phase slots for the in-service prefix
 }
 
 func visitingClasses(r *spec.Resolved, s int) []int {
@@ -116,11 +121,10 @@ func visitingClasses(r *spec.Resolved, s int) []int {
 	return out
 }
 
-func newStationModel(r *spec.Resolved, s, offset int) (*stationModel, error) {
+func newStationModel(r *spec.Resolved, s int, forceOrder bool) (*stationModel, error) {
 	st := &r.Stations[s]
 	m := &stationModel{
 		name:    st.Name,
-		offset:  offset,
 		servers: st.Servers,
 	}
 	visiting := visitingClasses(r, s)
@@ -150,16 +154,18 @@ func newStationModel(r *spec.Resolved, s, offset int) (*stationModel, error) {
 			m.width = 1 + m.service.phases
 			return m, nil
 		}
-		m.kind = kindFCFSMulti
 		m.classes = len(r.Classes)
-		m.mean = st.Service[visiting[0]].Mean
-		for _, c := range visiting {
-			d := st.Service[c]
-			if d == nil || d.Kind != spec.Exp || math.Abs(d.Mean-m.mean) > 1e-12*math.Max(1, math.Abs(m.mean)) {
-				return nil, fmt.Errorf("station %q: multiclass FCFS needs queue order, not yet supported", st.Name)
-			}
+		if !forceOrder && equalExpMeans(r, s, visiting) {
+			m.kind = kindFCFSMulti
+			m.mean = st.Service[visiting[0]].Mean
+			m.width = 2 * m.classes
+			return m, nil
 		}
-		m.width = 2 * m.classes
+		m.kind = kindFCFSOrder
+		if err := m.initServices(st, visiting); err != nil {
+			return nil, fmt.Errorf("station %q: %w", st.Name, err)
+		}
+		// setOrderWidth is called once newChain knows the station's task cap.
 		return m, nil
 
 	case spec.PS:
@@ -196,25 +202,58 @@ func newStationModel(r *spec.Resolved, s, offset int) (*stationModel, error) {
 	}
 }
 
+// equalExpMeans reports whether every visiting class has exponential service
+// with one mean, so the count representation is exact.
+func equalExpMeans(r *spec.Resolved, s int, visiting []int) bool {
+	mean := r.Stations[s].Service[visiting[0]].Mean
+	for _, c := range visiting {
+		d := r.Stations[s].Service[c]
+		if d == nil || d.Kind != spec.Exp || math.Abs(d.Mean-mean) > 1e-12*math.Max(1, math.Abs(mean)) {
+			return false
+		}
+	}
+	return true
+}
+
+func (m *stationModel) initServices(st *spec.RStation, visiting []int) error {
+	m.services = make([]*phaseService, len(st.Service))
+	for _, c := range visiting {
+		svc, err := newPhaseService(st.Service[c])
+		if err != nil {
+			return err
+		}
+		m.services[c] = svc
+	}
+	return nil
+}
+
 func (m *stationModel) initPhases(st *spec.RStation, visiting []int) error {
+	if err := m.initServices(st, visiting); err != nil {
+		return err
+	}
 	c := len(st.Service)
 	m.phaseOff = make([]int, c)
 	m.phaseN = make([]int, c)
-	m.services = make([]*phaseService, c)
 	for i := range m.phaseOff {
 		m.phaseOff[i] = -1
 	}
 	for _, class := range visiting {
-		svc, err := newPhaseService(st.Service[class])
-		if err != nil {
-			return err
-		}
-		m.services[class] = svc
+		svc := m.services[class]
 		m.phaseOff[class] = m.width
 		m.phaseN[class] = svc.phases
 		m.width += svc.phases
 	}
 	return nil
+}
+
+// setOrderWidth fixes an ordered FCFS station's local layout: the task count,
+// one class slot per queued or in-service task, and one phase slot per
+// in-service task.
+func (m *stationModel) setOrderWidth(maxTasks int) {
+	m.maxTasks = maxTasks
+	m.phaseBase = 1 + maxTasks
+	m.phaseSlots = min(maxTasks, m.servers)
+	m.width = 1 + maxTasks + m.phaseSlots
 }
 
 func (m *stationModel) local(state []uint32) []uint32 {
@@ -231,6 +270,8 @@ func (m *stationModel) total(local []uint32) int {
 			total += int(v)
 		}
 		return total
+	case kindFCFSOrder:
+		return int(local[0])
 	case kindPS, kindDelay:
 		var total int
 		for _, v := range local {
@@ -260,6 +301,8 @@ func (m *stationModel) busy(local []uint32) int {
 			busy += int(local[c])
 		}
 		return busy
+	case kindFCFSOrder:
+		return min(int(local[0]), m.servers)
 	case kindPS:
 		if m.total(local) > 0 {
 			return 1
@@ -281,6 +324,17 @@ func (m *stationModel) count(local []uint32, c int) int {
 	case kindFCFSMulti:
 		if c >= 0 && c < m.classes {
 			return int(local[c] + local[m.classes+c])
+		}
+	case kindFCFSOrder:
+		if c >= 0 && c < len(m.services) {
+			n := int(local[0])
+			var total int
+			for i := 0; i < n; i++ {
+				if int(local[1+i]) == c {
+					total++
+				}
+			}
+			return total
 		}
 	case kindPS, kindDelay:
 		if c >= 0 && c < len(m.phaseOff) && m.phaseOff[c] >= 0 {
@@ -323,6 +377,31 @@ func (m *stationModel) completionRate(local []uint32, c int) float64 {
 			return 0
 		}
 		return float64(local[c]) / m.mean
+	case kindFCFSOrder:
+		if c < 0 || c >= len(m.services) || m.services[c] == nil {
+			return 0
+		}
+		n := int(local[0])
+		inService := min(n, m.servers)
+		svc := m.services[c]
+		var rate float64
+		for p := 0; p < inService; p++ {
+			if int(local[1+p]) != c {
+				continue
+			}
+			ph := int(local[m.phaseBase+p])
+			if ph < 0 || ph >= svc.phases {
+				continue
+			}
+			if svc.sequential {
+				if ph == svc.phases-1 {
+					rate += svc.rates[ph]
+				}
+			} else {
+				rate += svc.rates[ph]
+			}
+		}
+		return rate
 	case kindPS, kindDelay:
 		if c < 0 || c >= len(m.services) || m.services[c] == nil {
 			return 0
@@ -400,6 +479,32 @@ func (m *stationModel) add(local []uint32, c int) []localAdd {
 			next[m.classes+c]++
 		}
 		return []localAdd{{local: next, prob: 1}}
+
+	case kindFCFSOrder:
+		if c < 0 || c >= len(m.services) || m.services[c] == nil {
+			return nil
+		}
+		n := int(local[0])
+		if n >= m.maxTasks {
+			return nil
+		}
+		next := cloneLocal(local)
+		next[0] = uint32(n + 1)
+		next[1+n] = uint32(c)
+		if n >= m.servers {
+			return []localAdd{{local: next, prob: 1}}
+		}
+		svc := m.services[c]
+		var out []localAdd
+		for ph, prob := range svc.start {
+			if prob <= 0 {
+				continue
+			}
+			candidate := cloneLocal(next)
+			candidate[m.phaseBase+n] = uint32(ph)
+			out = append(out, localAdd{local: candidate, prob: prob})
+		}
+		return out
 
 	case kindPS, kindDelay:
 		if c < 0 || c >= len(m.services) || m.services[c] == nil {
@@ -543,6 +648,35 @@ func (m *stationModel) events(local []uint32) []localEvent {
 		}
 		return out
 
+	case kindFCFSOrder:
+		n := int(local[0])
+		if n == 0 {
+			return nil
+		}
+		inService := min(n, m.servers)
+		var out []localEvent
+		for p := 0; p < inService; p++ {
+			c := int(local[1+p])
+			svc := m.services[c]
+			if svc == nil {
+				continue
+			}
+			ph := int(local[m.phaseBase+p])
+			if ph < 0 || ph >= svc.phases {
+				continue
+			}
+			if svc.sequential && ph < svc.phases-1 {
+				next := cloneLocal(local)
+				next[m.phaseBase+p] = uint32(ph + 1)
+				out = append(out, localEvent{next: next, rate: svc.rates[ph], class: -1})
+				continue
+			}
+			for _, entered := range m.removeAndEnter(local, p) {
+				out = append(out, localEvent{next: entered.local, rate: svc.rates[ph] * entered.prob, class: c})
+			}
+		}
+		return out
+
 	case kindPS, kindDelay:
 		n := m.total(local)
 		if n == 0 {
@@ -602,6 +736,49 @@ func (m *stationModel) events(local []uint32) []localEvent {
 	return nil
 }
 
+// removeAndEnter removes the in-service task at position p and, when a queued
+// task remains, moves it into service. Its phase is chosen from the entering
+// class's start distribution, so a hyperexponential entry yields one state per
+// starting phase.
+func (m *stationModel) removeAndEnter(local []uint32, p int) []localAdd {
+	n := int(local[0])
+	next := cloneLocal(local)
+	next[0] = uint32(n - 1)
+	for i := p; i < n-1; i++ {
+		next[1+i] = local[1+i+1]
+	}
+	next[1+n-1] = 0
+	for i := p; i < m.phaseSlots-1; i++ {
+		next[m.phaseBase+i] = local[m.phaseBase+i+1]
+	}
+	if m.phaseSlots > 0 {
+		next[m.phaseBase+m.phaseSlots-1] = 0
+	}
+	if n > m.servers {
+		enteredClass := int(local[1+m.servers])
+		svc := m.services[enteredClass]
+		if svc == nil {
+			return nil
+		}
+		position := m.servers - 1
+		var out []localAdd
+		for ph, prob := range svc.start {
+			if prob <= 0 {
+				continue
+			}
+			candidate := cloneLocal(next)
+			candidate[m.phaseBase+position] = uint32(ph)
+			out = append(out, localAdd{local: candidate, prob: prob})
+		}
+		return out
+	}
+	newInService := min(n-1, m.servers)
+	for i := newInService; i < m.phaseSlots; i++ {
+		next[m.phaseBase+i] = 0
+	}
+	return []localAdd{{local: next, prob: 1}}
+}
+
 func cloneLocal(local []uint32) []uint32 {
 	out := make([]uint32, len(local))
 	copy(out, local)
@@ -615,22 +792,23 @@ type chain struct {
 	width     int
 	caps      []int
 	truncated []bool
+	ordered   bool
 }
 
 const defaultMaxStates = 1_000_000
 
-func newChain(r *spec.Resolved, opt spec.Options) (*chain, error) {
+func newChain(r *spec.Resolved, opt spec.Options, forceOrder bool) (*chain, error) {
 	b := &chain{r: r}
-	offset := 0
 	for s := range r.Stations {
-		m, err := newStationModel(r, s, offset)
+		m, err := newStationModel(r, s, forceOrder)
 		if err != nil {
 			return nil, fmt.Errorf("ctmc: %w", err)
 		}
 		b.stations = append(b.stations, m)
-		offset += m.width
+		if m.kind == kindFCFSOrder {
+			b.ordered = true
+		}
 	}
-	b.width = offset
 	b.caps = make([]int, len(r.Stations))
 	b.truncated = make([]bool, len(r.Stations))
 
@@ -678,10 +856,39 @@ func newChain(r *spec.Resolved, opt spec.Options) (*chain, error) {
 	if len(refs) > 0 {
 		return nil, refuse("ctmc", refs)
 	}
+
+	offset := 0
+	for s, m := range b.stations {
+		if m.kind == kindFCFSOrder {
+			maxTasks := b.caps[s]
+			if maxTasks == 0 {
+				for c := range r.Classes {
+					if !r.Classes[c].Open && r.Classes[c].Visits[s] > 0 {
+						maxTasks += r.Classes[c].Population
+					}
+				}
+			}
+			if maxTasks < 1 {
+				return nil, fmt.Errorf("ctmc: station %q: ordered FCFS queue has no task bound", r.Stations[s].Name)
+			}
+			m.setOrderWidth(maxTasks)
+		}
+		m.offset = offset
+		offset += m.width
+	}
+	b.width = offset
 	return b, nil
 }
 
 func (b *chain) local(state []uint32, s int) []uint32 { return b.stations[s].local(state) }
+
+func (b *chain) maxStatesError(maxStates int) error {
+	msg := fmt.Sprintf("ctmc: state space exceeds MaxStates=%d", maxStates)
+	if b.ordered {
+		msg += "; queue order makes the state space grow exponentially"
+	}
+	return fmt.Errorf("%s", msg)
+}
 
 func (b *chain) full(state []uint32, s int) bool {
 	cap := b.caps[s]
@@ -743,7 +950,7 @@ func (b *chain) addEdge(from int, dest []uint32, rate float64, states *[][]uint3
 	to, ok := index[key]
 	if !ok {
 		if len(*states) >= maxStates {
-			return fmt.Errorf("ctmc: state space exceeds MaxStates=%d", maxStates)
+			return b.maxStatesError(maxStates)
 		}
 		to = len(*states)
 		index[key] = to

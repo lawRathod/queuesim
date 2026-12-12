@@ -289,10 +289,19 @@ func TestRefusals(t *testing.T) {
     "b": {"source": {"q": 1}, "q": {"sink": 1}}
   }
 }`
-	wantRefusal(t, mustResolve(t, twoMeans, nil), "station q", "needs queue order, not yet supported")
+	twoMeansResolved := mustResolve(t, twoMeans, nil)
+	if refs := (Backend{}).Check(twoMeansResolved); len(refs) > 0 {
+		t.Fatalf("Check still refuses different FCFS means: %+v", refs)
+	}
 
 	twoKinds := strings.Replace(twoMeans, `"b": {"dist": "exp", "mean": 2}`, `"b": {"dist": "erlang", "k": 2, "mean": 1}`, 1)
-	wantRefusal(t, mustResolve(t, twoKinds, nil), "station q", "needs queue order, not yet supported")
+	twoKindsResolved := mustResolve(t, twoKinds, nil)
+	if refs := (Backend{}).Check(twoKindsResolved); len(refs) > 0 {
+		t.Fatalf("Check still refuses mixed FCFS service kinds: %+v", refs)
+	}
+
+	twoMeansDet := strings.Replace(twoMeans, `"b": {"dist": "exp", "mean": 2}`, `"b": {"dist": "det", "mean": 2}`, 1)
+	wantRefusal(t, mustResolve(t, twoMeansDet, nil), "station q", "det")
 
 	closedCapped := `{
   "name": "closed-capped", "time_unit": "ms",

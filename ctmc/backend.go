@@ -11,8 +11,10 @@ import (
 // Backend analyzes a resolved spec by building and solving its CTMC. It
 // supports FCFS stations with one server count, single-server PS stations,
 // delay stations, and single-server preemptive priority with exponential
-// service. FCFS serves one class with exp, erlang or hyperexp service, or
-// several classes when every served class has exponential service of one mean.
+// service. A single-class FCFS station keeps a phase-count representation;
+// several classes at FCFS use an ordered queue with per-class exp, erlang or
+// hyperexp service. Equal-mean exponential multiclass stations keep the
+// compact count representation.
 type Backend struct{}
 
 var _ spec.Backend = Backend{}
@@ -55,13 +57,7 @@ func (Backend) Check(r *spec.Resolved) []spec.Refusal {
 
 		switch st.Discipline {
 		case spec.FCFS:
-			if len(visiting) <= 1 {
-				out = append(out, phaseRefusals(r, s, visiting)...)
-				continue
-			}
-			if reason := fcfsMultiRefusal(r, s, visiting); reason != "" {
-				out = append(out, spec.Refusal{Element: "station " + st.Name, Reason: reason})
-			}
+			out = append(out, phaseRefusals(r, s, visiting)...)
 		case spec.PS:
 			if st.Servers != 1 {
 				out = append(out, spec.Refusal{
@@ -131,22 +127,6 @@ func phaseRefusals(r *spec.Resolved, s int, visiting []int) []spec.Refusal {
 	return out
 }
 
-// fcfsMultiRefusal returns why several classes cannot share an FCFS station,
-// or "" when they all have exponential service of one mean.
-func fcfsMultiRefusal(r *spec.Resolved, s int, visiting []int) string {
-	mean := r.Stations[s].Service[visiting[0]].Mean
-	for _, c := range visiting {
-		d := r.Stations[s].Service[c]
-		if d == nil || d.Kind != spec.Exp {
-			return "multiclass FCFS needs queue order, not yet supported"
-		}
-		if math.Abs(d.Mean-mean) > 1e-12*math.Max(1, math.Abs(mean)) {
-			return "multiclass FCFS needs queue order, not yet supported"
-		}
-	}
-	return ""
-}
-
 // Solve builds the CTMC and returns its stationary measures. Options.MaxStates
 // caps the reachable state count (0 means 1,000,000), and Options.Truncation
 // caps each unbounded station reached by an open class (0 refuses such a spec).
@@ -156,6 +136,13 @@ func (b Backend) Solve(r *spec.Resolved, opt spec.Options) (*spec.Result, error)
 }
 
 func (b Backend) solve(r *spec.Resolved, opt spec.Options) (*spec.Result, int, error) {
+	return b.solveWith(r, opt, false)
+}
+
+// solveWith is Solve with an internal switch that forces the ordered queue
+// representation for equal-mean exponential multiclass FCFS stations. Tests
+// use it to compare the two representations.
+func (b Backend) solveWith(r *spec.Resolved, opt spec.Options, forceOrder bool) (*spec.Result, int, error) {
 	if r == nil {
 		return nil, 0, fmt.Errorf("ctmc: nil resolved spec")
 	}
@@ -169,7 +156,7 @@ func (b Backend) solve(r *spec.Resolved, opt spec.Options) (*spec.Result, int, e
 	if maxStates <= 0 {
 		maxStates = defaultMaxStates
 	}
-	c, err := newChain(r, opt)
+	c, err := newChain(r, opt, forceOrder)
 	if err != nil {
 		return nil, 0, err
 	}
