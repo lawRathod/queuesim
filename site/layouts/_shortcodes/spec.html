@@ -11,5 +11,6 @@
 {{- $dir := cond (hasPrefix $name "examples/") "examples/specs" "validation/testdata" -}}
 {{- $file := path.Base $name -}}
 {{- $url := printf "https://github.com/lawRathod/queuesim/blob/main/%s/%s.json" $dir $file -}}
-{{ highlight (trim $res.Content "\n") "json" "" }}
+{{- /* A fenced block gets Hextra's code-block wrapper and copy button; a bare highlight call does not, and its unstyled pre shows stray bars in dark mode. */ -}}
+{{ .Page.RenderString (printf "```json\n%s\n```" (trim $res.Content "\n")) }}
 <p class="hx:text-sm hx:mt-1 hx:opacity-70"><a href="{{ $url }}"><code>{{ $dir }}/{{ $file }}.json</code></a></p>
