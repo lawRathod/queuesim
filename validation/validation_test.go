@@ -3,6 +3,7 @@ package validation
 import (
 	"fmt"
 	"math"
+	"runtime"
 	"testing"
 
 	"github.com/lawRathod/queuesim/experiment"
@@ -11,13 +12,15 @@ import (
 	"github.com/lawRathod/queuesim/model"
 )
 
+// parallel lets each experiment use every core; results don't depend on it.
+var parallel = runtime.GOMAXPROCS(0)
+
 const (
 	rootSeed     = int64(2026)
 	serviceMs    = 100.0
 	horizonMs    = int64(400_000)
 	warmupMs     = int64(40_000)
 	replications = 20
-	parallel     = 4
 )
 
 // runCfg describes one experiment's simulated horizon and replication count.
@@ -59,8 +62,10 @@ var multiclassCfg = runCfg{horizon: 1_000_000, warmup: 100_000, reps: 20}
 // waiting line (the processor's input buffer); wait is sojourn minus the
 // known mean service time.
 func TestMM1(t *testing.T) {
+	t.Parallel()
 	for _, rho := range []float64{0.5, 0.8} {
 		t.Run(fmt.Sprintf("rho=%.1f", rho), func(t *testing.T) {
+			t.Parallel()
 			cfg := baseRun
 			if rho == 0.8 {
 				cfg = runCfg{horizon: 1_000_000, warmup: 100_000, reps: 30}
@@ -76,6 +81,7 @@ func TestMM1(t *testing.T) {
 // TestMMcErlangC checks M/M/4 at rho = 0.8. Erlang C gives the probability
 // that an arrival waits; its mean wait is C * S / (c - a), with a = lambda*S.
 func TestMMcErlangC(t *testing.T) {
+	t.Parallel()
 	const servers = 4
 	rho := 0.8
 	offered := rho * float64(servers)
@@ -93,6 +99,7 @@ func TestMMcErlangC(t *testing.T) {
 // TestMD1 checks M/D/1 at rho = 0.8 against the Pollaczek-Khinchine result
 // Lq = rho^2 / (2(1-rho)) and Wq = rho*S / (2(1-rho)).
 func TestMD1(t *testing.T) {
+	t.Parallel()
 	rho := 0.8
 	res := run(t, baseRun.reps, queueRun(rho/serviceMs, 1, true, baseRun))
 	assertTheory(t, res, "mean_queue_len", rho*rho/(2*(1-rho)))
@@ -105,6 +112,7 @@ func TestMD1(t *testing.T) {
 // station's queue length is rho^2/(1-rho) and the total wait is the sum of the
 // two station waits.
 func TestJacksonTandem(t *testing.T) {
+	t.Parallel()
 	rho := 0.8
 	res := run(t, baseRun.reps, tandemRun(baseRun))
 	stationLq := rho * rho / (1 - rho)
@@ -126,6 +134,7 @@ func TestJacksonTandem(t *testing.T) {
 // amplified by queueing and the discrete simulation reads a few percent high;
 // see docs/modeling.md for measured numbers.
 func TestMachineRepair(t *testing.T) {
+	t.Parallel()
 	const (
 		N          = 10
 		c          = 2
@@ -158,6 +167,7 @@ func TestMachineRepair(t *testing.T) {
 // 1/(1-p) service visits on average. The exit hook observes the exiting
 // completion, so sojourn is measured from the original BornMs.
 func TestMM1Feedback(t *testing.T) {
+	t.Parallel()
 	const (
 		lambda    = 0.002 // external arrivals per ms
 		feedback  = 0.5
@@ -180,6 +190,7 @@ func TestMM1Feedback(t *testing.T) {
 // state, and the end-to-end sojourn is the visit-weighted sum of the station
 // sojourns.
 func TestJacksonOpenNetwork(t *testing.T) {
+	t.Parallel()
 	const (
 		lambda     = 0.008 // external arrivals per ms
 		appToDB    = 0.7
@@ -232,6 +243,7 @@ func TestJacksonOpenNetwork(t *testing.T) {
 // Wq = lambda*E[S^2]/(2(1-rho)); the sojourn adds each class's own service
 // mean.
 func TestMulticlassMG1(t *testing.T) {
+	t.Parallel()
 	const (
 		lambda0 = 0.004
 		lambda1 = 0.002
