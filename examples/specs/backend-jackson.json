@@ -1,0 +1,36 @@
+{
+  "name": "backend-jackson",
+  "time_unit": "ms",
+  "classes": [
+    {"name": "a", "arrival": {"dist": "exp", "rate": 0.004}},
+    {"name": "b", "arrival": {"dist": "exp", "rate": 0.002}}
+  ],
+  "stations": [
+    {"name": "cpu", "servers": 2, "service": {
+      "a": {"dist": "exp", "mean": 100},
+      "b": {"dist": "exp", "mean": 100}
+    }},
+    {"name": "io", "servers": 1, "discipline": "ps", "service": {
+      "a": {"dist": "lognormal", "mean": 20, "scv": 2},
+      "b": {"dist": "exp", "mean": 40}
+    }},
+    {"name": "net", "servers": 0, "service": {
+      "a": {"dist": "exp", "mean": 5},
+      "b": {"dist": "exp", "mean": 10}
+    }}
+  ],
+  "routing": {
+    "a": {
+      "source": {"cpu": 1},
+      "cpu": {"io": 0.7, "net": 0.3},
+      "io": {"cpu": 0.5, "sink": 0.5},
+      "net": {"sink": 1}
+    },
+    "b": {
+      "source": {"cpu": 1},
+      "cpu": {"io": 0.3, "net": 0.7},
+      "io": {"cpu": 0.5, "sink": 0.5},
+      "net": {"sink": 1}
+    }
+  }
+}

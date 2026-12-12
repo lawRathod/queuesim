@@ -1,0 +1,18 @@
+{
+  "name": "backend-ctmc",
+  "time_unit": "ms",
+  "classes": [{"name": "job", "arrival": {"dist": "exp", "rate": 0.04}}],
+  "stations": [
+    {"name": "cpu", "servers": 1, "service": {
+      "job": {"dist": "erlang", "k": 2, "mean": 20}
+    }},
+    {"name": "io", "servers": 1, "discipline": "ps", "service": {
+      "job": {"dist": "hyperexp", "mean": 15, "scv": 4}
+    }}
+  ],
+  "routing": {"job": {
+    "source": {"cpu": 1},
+    "cpu": {"io": 0.8, "sink": 0.2},
+    "io": {"sink": 1}
+  }}
+}
