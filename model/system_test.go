@@ -327,6 +327,37 @@ func TestSystemProcessorLoadAndSojournMetrics(t *testing.T) {
 	}
 }
 
+// TestSystemProcessorBlockedMetric checks the automatic <svc>.<proc>.blocked
+// counter: a Capacity-1 station fed three tasks at once admits one and
+// counts the other two.
+func TestSystemProcessorBlockedMetric(t *testing.T) {
+	sink := Service{Name: "sink", Kind: "sink", Ports: []Port{{Name: "in", In: true}}}
+	sink.Build = func(b *TopologyBuilder) error {
+		b.AddQueue("in", 0)
+		b.AddProcessor(ProcessorConfig{Name: "work", Budget: 1, ServiceMs: 100, Capacity: 1})
+		b.Feed(b.Queue("in"), b.Processor("work"))
+		b.ExportIn("in")
+		return nil
+	}
+	sys := NewSystem("capacity", SystemConfig{Seed: 1, PumpMs: 1, SimEndMs: 1000})
+	sys.AddService(sink)
+	if err := sys.Build(); err != nil {
+		t.Fatal(err)
+	}
+	in := sys.Queue("sink", "in")
+	for i := 0; i < 3; i++ {
+		in.Add(Task{ID: uint64(i + 1), Attempt: 1})
+	}
+	res := sys.Run()
+
+	if c, ok := res.Metrics.Counter("sink.work.blocked"); !ok || c.Value != 2 {
+		t.Fatalf("blocked counter = %+v, %v; want 2", c, ok)
+	}
+	if served := sys.Topology().Child("sink").Processor("work").Served(); served != 1 {
+		t.Fatalf("served=%d want 1", served)
+	}
+}
+
 // TestSystemRunFinalSampleReflectsPostHorizonEvents is the WP3 final-sample
 // gate: the sim runs to queue exhaustion (events past the horizon still
 // fire), and a counter changed only by a post-horizon event must be

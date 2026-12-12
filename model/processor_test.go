@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -112,6 +113,72 @@ func TestProcessorBudgetCapsInFlight(t *testing.T) {
 	}
 	if p.InputLen() != 3 {
 		t.Fatalf("InputLen=%d want 3", p.InputLen())
+	}
+}
+
+// TestProcessorCapacityBlocksAtEnqueue checks that Capacity bounds input plus
+// in-flight at delivery time: later tasks are counted and dropped without
+// running completion hooks or reaching an output edge. A blocked task frees
+// no capacity, and a freed service slot admits the next delivery.
+func TestProcessorCapacityBlocksAtEnqueue(t *testing.T) {
+	sim := newSim(t)
+	out := NewTaskQueue(sim, TaskQueueConfig{Name: "out"})
+	p := NewProcessor(sim, ProcessorConfig{Name: "svc", Budget: 1, ServiceMs: 100, Capacity: 2})
+	p.AddOutput(out, nil)
+	var completed []uint64
+	p.OnComplete(func(task Task, at core.SimTime) {
+		completed = append(completed, task.ID)
+	})
+
+	p.Enqueue([]Task{{ID: 1}, {ID: 2}, {ID: 3}, {ID: 4}, {ID: 5}})
+	if p.InputLen() != 2 || p.Blocked() != 3 {
+		t.Fatalf("input=%d blocked=%d, want input 2 blocked 3", p.InputLen(), p.Blocked())
+	}
+	p.Tick(sim.Now())
+	if p.InFlight() != 1 || p.InputLen() != 1 {
+		t.Fatalf("inflight=%d input=%d, want 1 and 1", p.InFlight(), p.InputLen())
+	}
+	// The station is full while one task is in service and one waits.
+	p.Enqueue([]Task{{ID: 6}})
+	if p.Blocked() != 4 || p.InputLen() != 1 {
+		t.Fatalf("blocked=%d input=%d, want blocked 4 input 1", p.Blocked(), p.InputLen())
+	}
+
+	sim.Advance(101)
+	delivered, _, _ := out.DrainToTick(sim.Now())
+	if len(delivered) != 1 || delivered[0].ID != 1 {
+		t.Fatalf("delivered=%v, want [1]", delivered)
+	}
+	if p.Blocked() != 4 {
+		t.Fatalf("blocked=%d want 4 (blocked tasks do not free capacity)", p.Blocked())
+	}
+
+	sim.Advance(100)
+	delivered, _, _ = out.DrainToTick(sim.Now())
+	if len(delivered) != 1 || delivered[0].ID != 2 {
+		t.Fatalf("delivered=%v, want [2]", delivered)
+	}
+	if len(completed) != 2 || completed[0] != 1 || completed[1] != 2 {
+		t.Fatalf("completed=%v, want [1 2] (blocked tasks run no hooks)", completed)
+	}
+
+	// An empty station admits the next delivery again.
+	p.Enqueue([]Task{{ID: 7}})
+	if p.Blocked() != 4 || p.InputLen() != 1 {
+		t.Fatalf("blocked=%d input=%d, want blocked 4 input 1", p.Blocked(), p.InputLen())
+	}
+}
+
+func TestProcessorCapacityZeroIsUnbounded(t *testing.T) {
+	sim := newSim(t)
+	p := NewProcessor(sim, ProcessorConfig{Name: "svc", Budget: 1, ServiceMs: 100})
+	tasks := make([]Task, 10)
+	for i := range tasks {
+		tasks[i].ID = uint64(i + 1)
+	}
+	p.Enqueue(tasks)
+	if p.InputLen() != len(tasks) || p.Blocked() != 0 {
+		t.Fatalf("input=%d blocked=%d, want %d and 0", p.InputLen(), p.Blocked(), len(tasks))
 	}
 }
 
@@ -247,6 +314,89 @@ func TestProcessorClassServiceExponentialMeans(t *testing.T) {
 	}
 }
 
+// fixedServiceDist is a deterministic ServiceDist for unit tests.
+type fixedServiceDist float64
+
+func (d fixedServiceDist) Sample() float64 { return float64(d) }
+
+// TestProcessorServiceDistPrecedenceAndRounding checks that ServiceDist beats
+// ServiceRate and ServiceMs in both the processor defaults and a class entry,
+// that a class entry's own rate beats the processor's distribution, and that
+// each sample rounds to the nearest millisecond.
+func TestProcessorServiceDistPrecedenceAndRounding(t *testing.T) {
+	draws := 0
+	src := dists.FuncSource(func() float64 {
+		draws++
+		return 0.5 // -ln(0.5) = 0.693 ms at rate 1
+	})
+	sim := newSim(t)
+	p := NewProcessor(sim, ProcessorConfig{
+		Name: "svc", Budget: 1,
+		ServiceMs: 1000, ServiceRate: 0.1, ServiceSrc: src,
+		ServiceDist: fixedServiceDist(7.4),
+		ClassService: map[TaskClass]ClassService{
+			TaskActivity:   {ServiceMs: 1000, ServiceRate: 0.1, ServiceDist: fixedServiceDist(2.6)},
+			TaskWfSchedule: {ServiceMs: 1000, ServiceRate: 1},
+		},
+	})
+	var completed []int64
+	p.OnComplete(func(_ Task, at core.SimTime) {
+		completed = append(completed, at.Int64())
+	})
+	p.Enqueue([]Task{
+		{ID: 1, Class: TaskActivity},
+		{ID: 2, Class: TaskWfSchedule},
+		{ID: 3, Class: TaskWfComplete}, // no entry: processor default dist
+	})
+	p.Tick(sim.Now())
+	sim.Advance(20)
+
+	// 3 ms (class dist), then 1 ms (class rate), then 7 ms (default dist).
+	want := []int64{3, 4, 11}
+	if len(completed) != len(want) {
+		t.Fatalf("completion times = %v, want %v", completed, want)
+	}
+	for i := range want {
+		if completed[i] != want[i] {
+			t.Fatalf("completion times = %v, want %v", completed, want)
+		}
+	}
+	if draws != 1 {
+		t.Fatalf("drew %d exponential samples, want 1 (only the class rate)", draws)
+	}
+}
+
+func TestProcessorServiceDistInvalidSamplePanics(t *testing.T) {
+	tests := []struct {
+		name   string
+		sample float64
+	}{
+		{name: "NaN", sample: math.NaN()},
+		{name: "positive infinity", sample: math.Inf(1)},
+		{name: "negative infinity", sample: math.Inf(-1)},
+		{name: "negative", sample: -0.1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sim := newSim(t)
+			p := NewProcessor(sim, ProcessorConfig{
+				Name: "svc", Budget: 1, ServiceDist: fixedServiceDist(tt.sample),
+			})
+			p.Enqueue([]Task{{ID: 1}})
+			defer func() {
+				r := recover()
+				if r == nil {
+					t.Fatal("expected panic")
+				}
+				if msg := fmt.Sprint(r); !strings.Contains(msg, "processor svc") {
+					t.Fatalf("panic %q does not name the processor", msg)
+				}
+			}()
+			p.Tick(sim.Now())
+		})
+	}
+}
+
 // TestProcessorNoClassServiceKeepsDraws pins the pre-ClassService behavior:
 // one exponential draw per service in dispatch order, with the same inverse
 // CDF and rounding.
@@ -293,6 +443,7 @@ func TestProcessorPanics(t *testing.T) {
 	}{
 		{name: "empty name", cfg: ProcessorConfig{Name: ""}},
 		{name: "negative budget", cfg: ProcessorConfig{Name: "x", Budget: -1}},
+		{name: "negative capacity", cfg: ProcessorConfig{Name: "x", Capacity: -1}},
 		{name: "negative service", cfg: ProcessorConfig{Name: "x", ServiceMs: -1}},
 		{name: "rate without source", cfg: ProcessorConfig{Name: "x", ServiceRate: 1}},
 		{name: "negative class service", cfg: ProcessorConfig{

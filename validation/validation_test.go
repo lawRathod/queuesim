@@ -7,6 +7,7 @@ import (
 
 	"github.com/lawRathod/queuesim/experiment"
 	"github.com/lawRathod/queuesim/godes/core"
+	"github.com/lawRathod/queuesim/godes/core/dists"
 	"github.com/lawRathod/queuesim/model"
 )
 
@@ -31,6 +32,17 @@ type runCfg struct {
 }
 
 var baseRun = runCfg{horizon: horizonMs, warmup: warmupMs, reps: replications}
+
+// mg1UniformCfg gives the uniform-service M/G/1 case the standard 400 s
+// window: uniform service has much lower variance than exponential, so its
+// queue length is less sensitive to the realized load.
+var mg1UniformCfg = runCfg{horizon: horizonMs, warmup: warmupMs, reps: 20}
+
+// capacityCfg gives the M/M/1/K case a longer window: blocking probability is
+// sensitive to the realized load (a 1% high arrival rate moves P_K by about
+// 4% at rho = 0.8), so let the realized rate converge before the CI must
+// cover theory.
+var capacityCfg = runCfg{horizon: 1_000_000, warmup: 100_000, reps: 20}
 
 // jacksonCfg gives the open Jackson network a longer window: the app queue is
 // nearly always empty (Lq is a few thousandths), so its time average needs
@@ -244,6 +256,78 @@ func TestMulticlassMG1(t *testing.T) {
 	assertLittle(t, res)
 }
 
+// TestMG1Uniform checks an M/G/1 FCFS queue with Poisson arrivals at
+// 0.008/ms and uniform service on [50, 150] ms. Pollaczek-Khinchine gives
+// Wq = lambda*E[S^2]/(2(1-rho)); the uniform second moment is
+// (150-50)^2/12 + 100^2. The service samples come from a ServiceDist built
+// on a named substream, so each replication reproduces its own trace.
+func TestMG1Uniform(t *testing.T) {
+	t.Parallel()
+	const (
+		lambda = 0.008
+		meanS  = 100.0
+		varS   = (150.0 - 50.0) * (150.0 - 50.0) / 12
+	)
+	es2 := varS + meanS*meanS
+	rho := lambda * meanS
+	wq := lambda * es2 / (2 * (1 - rho))
+	lq := lambda * wq
+
+	t.Logf("lambda=%.4f rho=%.4f E[S^2]=%.4f Wq=%.4f Lq=%.4f", lambda, rho, es2, wq, lq)
+
+	res := run(t, mg1UniformCfg.reps, uniformMG1Run(lambda, mg1UniformCfg))
+	assertTheory(t, res, "mean_queue_len", lq)
+	assertTheory(t, res, "mean_wait_ms", wq)
+	assertLittle(t, res)
+}
+
+// TestMM1K checks M/M/1/K with K = 5, lambda = 0.008/ms, and mean service
+// 100 ms (rho = 0.8). Blocking is Blocked/(Blocked + accepted arrivals) after
+// warm-up; L is the time average of the processor's input plus in-flight. The
+// closed forms are cross-checked against the birth-death distribution.
+func TestMM1K(t *testing.T) {
+	t.Parallel()
+	const (
+		lambda  = 0.008
+		servers = 1
+		k       = 5
+	)
+	rho := lambda * serviceMs
+	blocking, system := mm1K(lambda, 1/serviceMs, k)
+	blockingBD, systemBD := mm1KBirthDeath(lambda, 1/serviceMs, k)
+	if math.Abs(blocking-blockingBD) > 1e-12 || math.Abs(system-systemBD) > 1e-12 {
+		t.Fatalf("closed form and birth-death disagree: P_K %.12f/%.12f L %.12f/%.12f",
+			blocking, blockingBD, system, systemBD)
+	}
+	t.Logf("rho=%.4f P_K=%.6f L=%.6f (birth-death P_K=%.6f L=%.6f)",
+		rho, blocking, system, blockingBD, systemBD)
+
+	res := run(t, baseRun.reps, finiteCapacityRun(lambda, servers, k, capacityCfg))
+	assertTheory(t, res, "blocking_probability", blocking)
+	assertTheory(t, res, "mean_system_len", system)
+	assertLittle(t, res)
+}
+
+// TestMMcLoss checks Erlang loss M/M/3/3: lambda = 0.02/ms, mean service
+// 100 ms (offered load a = 2), Budget 3, Capacity 3. With no waiting room the
+// blocking probability is Erlang B, and L = a(1-B).
+func TestMMcLoss(t *testing.T) {
+	t.Parallel()
+	const (
+		lambda  = 0.02
+		servers = 3
+	)
+	offered := lambda * serviceMs
+	blocking := erlangB(servers, offered)
+	system := offered * (1 - blocking)
+	t.Logf("a=%.4f Erlang B=%.6f L=%.6f", offered, blocking, system)
+
+	res := run(t, baseRun.reps, finiteCapacityRun(lambda, servers, servers, baseRun))
+	assertTheory(t, res, "blocking_probability", blocking)
+	assertTheory(t, res, "mean_system_len", system)
+	assertLittle(t, res)
+}
+
 // queueRun builds one queue with a Poisson arrival source and a Processor.
 // fixed selects a deterministic service time (M/D/1); otherwise the service
 // is exponential with the same mean (M/M/1 or M/M/c). The waiting line is the
@@ -314,6 +398,157 @@ func queueRun(lambda float64, servers int, fixed bool, cfg runCfg) experiment.Ru
 			"mean_system_len": systemLen.Mean(),
 			"mean_sojourn_ms": meanSojourn,
 			"throughput":      throughput,
+		}, nil
+	}
+}
+
+// uniformMG1Run builds the M/G/1 FCFS case: Poisson arrivals at lambda and
+// uniform service on [50, 150] ms. The distribution draws from a named
+// substream of the replication's simulation, so every task samples in
+// dispatch order and the run is reproducible.
+func uniformMG1Run(lambda float64, cfg runCfg) experiment.RunFunc {
+	return func(seed int64) (map[string]float64, error) {
+		sim, err := core.NewSimulation(seed, core.FIFOPolicy{})
+		if err != nil {
+			return nil, err
+		}
+		b := model.NewTopologyBuilder(sim)
+		b.AddQueue("waiting", 0)
+		b.AddProcessor(model.ProcessorConfig{
+			Name: "server", Budget: 1,
+			ServiceDist: dists.NewUniform(50, 150, sim.Substream("validation.mg1uniform.service")),
+		})
+		b.Feed(b.Queue("waiting"), b.Processor("server"))
+		b.SetEnd(cfg.horizon)
+
+		waiting := b.Queue("waiting")
+		server := b.Processor("server")
+		queueLen := &experiment.WarmupMean{WarmupMs: cfg.warmup}
+		systemLen := &experiment.WarmupMean{WarmupMs: cfg.warmup}
+		var sojournSum float64
+		var sojournN int64
+		var servedAtWarmup uint64
+		sampledWarmup := false
+
+		server.OnComplete(func(task model.Task, at core.SimTime) {
+			if at.Int64() >= cfg.warmup {
+				sojournSum += float64(at.Int64() - task.BornMs)
+				sojournN++
+			}
+		})
+		b.AddHook(func(now core.SimTime) {
+			if !sampledWarmup && now.Int64() >= cfg.warmup {
+				servedAtWarmup = server.Served()
+				sampledWarmup = true
+			}
+			q := float64(waiting.Len() + server.InputLen())
+			queueLen.Observe(now.Int64(), q)
+			systemLen.Observe(now.Int64(), q+float64(server.InFlight()))
+		})
+
+		src := model.NewPoissonSource(sim, model.ArrivalConfig{
+			Queue: waiting,
+			EndMs: cfg.horizon,
+			Name:  "validation.arrivals",
+		}, lambda)
+		src.Start()
+
+		topo, err := b.Build()
+		if err != nil {
+			return nil, err
+		}
+		topo.Run()
+
+		meanSojourn := sojournSum / float64(sojournN)
+		throughput := float64(server.Served()-servedAtWarmup) / float64(cfg.horizon-cfg.warmup)
+		return map[string]float64{
+			"mean_queue_len":  queueLen.Mean(),
+			"mean_wait_ms":    meanSojourn - serviceMs,
+			"mean_system_len": systemLen.Mean(),
+			"mean_sojourn_ms": meanSojourn,
+			"throughput":      throughput,
+		}, nil
+	}
+}
+
+// finiteCapacityRun builds an M/M/c station with a station capacity: Budget
+// bounds concurrent service and Capacity bounds input plus in-flight. Poisson
+// arrivals enter an unbounded waiting queue, and the exact-time wake path
+// delivers them to the processor, where any task beyond the station capacity
+// is blocked and dropped. Blocking is measured after warm-up as
+// Blocked/(Blocked + accepted arrivals); L is the time average of the
+// processor's input plus in-flight.
+func finiteCapacityRun(lambda float64, budget, capacity int, cfg runCfg) experiment.RunFunc {
+	return func(seed int64) (map[string]float64, error) {
+		sim, err := core.NewSimulation(seed, core.FIFOPolicy{})
+		if err != nil {
+			return nil, err
+		}
+		b := model.NewTopologyBuilder(sim)
+		b.AddQueue("waiting", 0)
+		b.AddProcessor(model.ProcessorConfig{
+			Name: "server", Budget: budget, Capacity: capacity,
+			ServiceRate: 1 / serviceMs,
+			ServiceSrc:  sim.Substream("validation.capacity.service"),
+		})
+		b.Feed(b.Queue("waiting"), b.Processor("server"))
+		b.SetEnd(cfg.horizon)
+
+		waiting := b.Queue("waiting")
+		server := b.Processor("server")
+		queueLen := &experiment.WarmupMean{WarmupMs: cfg.warmup}
+		systemLen := &experiment.WarmupMean{WarmupMs: cfg.warmup}
+		var sojournSum float64
+		var sojournN int64
+		var arrivalsAtWarmup, blockedAtWarmup uint64
+		sampledWarmup := false
+
+		var src *model.ArrivalSource
+		server.OnComplete(func(task model.Task, at core.SimTime) {
+			if at.Int64() >= cfg.warmup {
+				sojournSum += float64(at.Int64() - task.BornMs)
+				sojournN++
+			}
+		})
+		b.AddHook(func(now core.SimTime) {
+			if !sampledWarmup && now.Int64() >= cfg.warmup {
+				arrivalsAtWarmup = src.Count()
+				blockedAtWarmup = server.Blocked()
+				sampledWarmup = true
+			}
+			q := float64(server.InputLen())
+			queueLen.Observe(now.Int64(), q)
+			systemLen.Observe(now.Int64(), q+float64(server.InFlight()))
+		})
+
+		src = model.NewPoissonSource(sim, model.ArrivalConfig{
+			Queue: waiting,
+			EndMs: cfg.horizon,
+			Name:  "validation.capacity.arrivals",
+		}, lambda)
+		src.Start()
+
+		topo, err := b.Build()
+		if err != nil {
+			return nil, err
+		}
+		topo.Run()
+
+		arrivals := float64(src.Count() - arrivalsAtWarmup)
+		blocked := float64(server.Blocked() - blockedAtWarmup)
+		accepted := arrivals - blocked
+		blocking := 0.0
+		if arrivals > 0 {
+			blocking = blocked / arrivals
+		}
+		meanSojourn := sojournSum / float64(sojournN)
+		throughput := accepted / float64(cfg.horizon-cfg.warmup)
+		return map[string]float64{
+			"blocking_probability": blocking,
+			"mean_queue_len":       queueLen.Mean(),
+			"mean_system_len":      systemLen.Mean(),
+			"mean_sojourn_ms":      meanSojourn,
+			"throughput":           throughput,
 		}, nil
 	}
 }

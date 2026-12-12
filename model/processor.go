@@ -39,15 +39,22 @@ func (m RouteMode) String() string {
 	}
 }
 
+// ServiceDist is a service-time distribution in simulated ms. The continuous
+// godes/core/dists distributions satisfy it; build them on a named sim.Substream.
+type ServiceDist interface{ Sample() float64 }
+
 // ClassService is one class's service time at a processor.
 type ClassService struct {
 	// ServiceMs is the fixed service time in sim ticks, used when
-	// ServiceRate is 0.
+	// ServiceRate is 0 and ServiceDist is nil.
 	ServiceMs int64
 	// ServiceRate, when > 0, samples service time from an exponential
 	// distribution with this rate (events per tick), drawing from
 	// ProcessorConfig.ServiceSrc.
 	ServiceRate float64
+	// ServiceDist, when non-nil, samples service time in simulated ms.
+	// Takes precedence over ServiceRate and ServiceMs.
+	ServiceDist ServiceDist
 }
 
 // ProcessorConfig configures a Processor (a "queue → worker → queue" box).
@@ -70,10 +77,19 @@ type ProcessorConfig struct {
 	// Required when ServiceRate > 0 or a ClassService rate is > 0. Every
 	// exponential service draws exactly one value, in dispatch order.
 	ServiceSrc dists.Source
+	// ServiceDist, when non-nil, samples service time in simulated ms.
+	// Takes precedence over ServiceRate and ServiceMs. Build it on a named
+	// sim.Substream so the same seed reproduces the same run.
+	ServiceDist ServiceDist
+	// Capacity bounds tasks at this station: waiting in the input buffer
+	// plus in service. 0 = unbounded. A task delivered to a full station
+	// is counted by Blocked and dropped without running hooks or
+	// forwarding.
+	Capacity int
 	// ClassService overrides the service time for the classes it names.
 	// A task whose class has an entry uses that entry; every other class
-	// uses ServiceMs/ServiceRate. A nil or empty map preserves the
-	// processor's original single-class behavior and draw order.
+	// uses ServiceDist/ServiceRate/ServiceMs. A nil or empty map preserves
+	// the processor's original single-class behavior and draw order.
 	ClassService map[TaskClass]ClassService
 	// Route selects the output routing mode. The zero value is
 	// RouteBroadcast.
@@ -100,6 +116,7 @@ type Processor struct {
 	outputs  []*ProcessorOut // output edges in registration order
 	inflight int
 	served   uint64
+	blocked  uint64
 	dropped  uint64
 	exited   uint64
 	// routeTotal is the summed probabilistic routing weight (edges plus
@@ -139,10 +156,13 @@ func NewProcessor(sim *core.Simulation, cfg ProcessorConfig) *Processor {
 	if cfg.Budget < 0 {
 		panic("model: NewProcessor requires a non-negative budget")
 	}
+	if cfg.Capacity < 0 {
+		panic("model: NewProcessor requires a non-negative capacity")
+	}
 	if cfg.ServiceMs < 0 {
 		panic("model: NewProcessor requires a non-negative ServiceMs")
 	}
-	anyRate := cfg.ServiceRate > 0
+	anyRate := cfg.ServiceRate > 0 && cfg.ServiceDist == nil
 	for _, class := range sortedClasses(cfg.ClassService) {
 		cs := cfg.ClassService[class]
 		if cs.ServiceMs < 0 {
@@ -151,7 +171,7 @@ func NewProcessor(sim *core.Simulation, cfg ProcessorConfig) *Processor {
 		if math.IsNaN(cs.ServiceRate) || math.IsInf(cs.ServiceRate, 0) || cs.ServiceRate < 0 {
 			panic(fmt.Sprintf("model: NewProcessor %s: class %d requires a finite, non-negative ServiceRate", cfg.Name, int(class)))
 		}
-		if cs.ServiceRate > 0 {
+		if cs.ServiceRate > 0 && cs.ServiceDist == nil {
 			anyRate = true
 		}
 	}
@@ -219,6 +239,10 @@ func (p *Processor) OnExit(fn func(Task, core.SimTime)) {
 // Served returns the total number of completed (serviced) tasks.
 func (p *Processor) Served() uint64 { return p.served }
 
+// Blocked returns the total number of tasks rejected because the station was
+// full (Capacity > 0 and input plus in-flight had reached it).
+func (p *Processor) Blocked() uint64 { return p.blocked }
+
 // Dropped returns the total number of tasks dropped by the processor's
 // output networks.
 func (p *Processor) Dropped() uint64 { return p.dropped }
@@ -249,9 +273,21 @@ func (p *Processor) addOutput(dst *TaskQueue, net *Network, route RouteMode, wei
 
 // Enqueue buffers delivered tasks into the processor's input (called by the
 // topology's delivery paths: the pump and a queue's exact-time wake hook).
-// Deterministic: appended in call order.
+// Deterministic: appended in call order. With Capacity > 0 each task is
+// admitted only while input plus in-flight is below the capacity; the rest
+// are counted by Blocked and dropped without running hooks or forwarding.
 func (p *Processor) Enqueue(tasks []Task) {
-	p.input = append(p.input, tasks...)
+	if p.cfg.Capacity == 0 {
+		p.input = append(p.input, tasks...)
+		return
+	}
+	for _, task := range tasks {
+		if len(p.input)+p.inflight >= p.cfg.Capacity {
+			p.blocked++
+			continue
+		}
+		p.input = append(p.input, task)
+	}
 }
 
 // Tick is called by the pump at each boundary: it dispatches up to the
@@ -270,18 +306,28 @@ func (p *Processor) dispatch(now core.SimTime) {
 		task := p.input[0]
 		p.input = p.input[1:]
 		p.inflight++
-		svc := p.cfg.ServiceMs
-		rate := p.cfg.ServiceRate
-		if cs, ok := p.cfg.ClassService[task.Class]; ok {
-			svc = cs.ServiceMs
-			rate = cs.ServiceRate
+		entry := ClassService{
+			ServiceMs:   p.cfg.ServiceMs,
+			ServiceRate: p.cfg.ServiceRate,
+			ServiceDist: p.cfg.ServiceDist,
 		}
-		if rate > 0 {
+		if cs, ok := p.cfg.ClassService[task.Class]; ok {
+			entry = cs
+		}
+		svc := entry.ServiceMs
+		switch {
+		case entry.ServiceDist != nil:
+			sample := entry.ServiceDist.Sample()
+			if math.IsNaN(sample) || math.IsInf(sample, 0) || sample < 0 {
+				panic(fmt.Sprintf("model: processor %s: service distribution returned invalid sample %v", p.cfg.Name, sample))
+			}
+			svc = int64(math.Round(sample))
+		case entry.ServiceRate > 0:
 			u := p.cfg.ServiceSrc.Float64()
 			if u <= 0 {
 				u = 1e-9
 			}
-			svc = int64(math.Round(-math.Log(1-u) / rate))
+			svc = int64(math.Round(-math.Log(1-u) / entry.ServiceRate))
 			if svc < 0 {
 				svc = 0
 			}

@@ -345,6 +345,7 @@ func (s *System) registerAutomaticMetrics() {
 			p := child.processors[pName]
 			prefix := svcName + "." + pName
 			s.mon.AddCounter(prefix+".served", func() uint64 { return p.Served() })
+			s.mon.AddCounter(prefix+".blocked", func() uint64 { return p.Blocked() })
 			s.mon.AddGauge(prefix+".backlog", func() int64 { return int64(p.InputLen()) })
 			s.mon.AddGauge(prefix+".inflight", func() int64 { return int64(p.InFlight()) })
 			if _, ok := monitor.UtilizationPermille(0, p.Budget()); ok {

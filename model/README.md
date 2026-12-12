@@ -156,8 +156,8 @@ sections).
 | Primitive | File | What it does |
 |---|---|---|
 | `Task` / `TaskClass` | `taskqueue.go` | The unit of work `{ID, Attempt, Class, BornMs}`; class routes to per-class queue partitions |
-| `TaskQueue` | `taskqueue.go` | Buffered queue. Capacity/drop, `MaxWaitMs` residency expiry, `SetDelay`, per-name RNG substream, sync-match to parked workers |
-| `Processor` | `processor.go` | "queue → worker → queue" stage: input buffer, in-flight budget, fixed or exponential service time, output edges (each optionally through a `Network`) |
+| `TaskQueue` | `taskqueue.go` | Buffered queue. Own-buffer capacity/drop, `MaxWaitMs` residency expiry, `SetDelay`, per-name RNG substream, sync-match to parked workers |
+| `Processor` | `processor.go` | "queue → worker → queue" stage: input buffer, in-flight budget, `Capacity` station bound plus `Blocked`, fixed, exponential, or `ServiceDist` sampled service time, output edges (each optionally through a `Network`) |
 | `Network` | `network.go` | Lossy/delayed link: `DelayMs` + `JitterMs`, `DropRate` (draws from a deterministic `LinkSrc`) |
 | `Poller` | `poller.go` | Self-rescheduling automaton consumer: polls every `PollIntervalMs`, tracks in-flight, `SetEndMs`/`Revive` for dynamic scaling |
 | `Worker` | `worker.go` | Fleet of long-polling workers pulling from a `TaskQueue`; sync-match rendezvous or backlog dispatch, per-execution service time, re-park |

@@ -46,9 +46,10 @@ type TaskQueueConfig struct {
 	// Name is the queue identity; it names the RNG substream used for
 	// drain-time fault draws.
 	Name string
-	// Capacity bounds the buffered task count. 0 = unbounded. When full,
-	// Add/AddAt reject the newest task (DropNewest → RejectedAdds
-	// semantics); capacity frees as tasks drain.
+	// Capacity bounds this queue's own buffered task count. 0 = unbounded.
+	// When full, Add/AddAt reject the newest task (DropNewest →
+	// RejectedAdds semantics); capacity frees as tasks drain. It does not
+	// bound a downstream station; set ProcessorConfig.Capacity for that.
 	Capacity int
 	// substreamPrefix is the hierarchical path prefix for the queue's
 	// RNG substream (e.g. "frontend" or "frontend.matching"). It is

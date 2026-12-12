@@ -134,29 +134,42 @@ longer a good approximation of the continuous one.
 
 ## Service distributions
 
-`ProcessorConfig` accepts two service models:
+`ProcessorConfig` accepts three service models, in precedence order:
 
-- `ServiceMs` is a fixed service time. This is the M/D/1 case.
+- `ServiceDist` samples a service time in simulated milliseconds. Any type
+  with `Sample() float64` qualifies; the continuous
+  [`godes/core/dists`](../godes/core/dists) distributions satisfy it.
+  Construct the distribution on a named `sim.Substream` so the same seed
+  reproduces the same run. `dists.NewUniform(50, 150, src)` samples
+  milliseconds in `[50, 150)`; `dists.NewExponential` is not used here
+  because it returns seconds and carries its own seed.
 - `ServiceRate` (per simulated millisecond) with a `ServiceSrc` samples an
   exponential service time. `ServiceRate` overrides `ServiceMs`.
+- `ServiceMs` is a fixed service time. This is the M/D/1 case.
+
+Each sampled service time is rounded to the nearest millisecond. A sample
+that is NaN, infinite, or negative panics with a message naming the
+processor. A processor that does not set `ServiceDist` keeps exactly its
+previous draws and timings: one exponential draw per service in dispatch
+order when `ServiceRate` is set.
 
 `Budget` bounds concurrent service. `Budget: 1` is a single server;
 `Budget: c` is an M/M/c server pool. Each processor is a queue, a worker, and
 a queue: tasks wait in its input buffer, up to `Budget` are in service, and
 completed tasks go to the output edges.
 
-For service distributions other than fixed and exponential, use a small
-custom component that schedules a completion with `sim.ScheduleIn`, or model
-the stage with `core/process`. The built-in processor deliberately keeps the
-two common cases. A deterministic sample from `dists` can be used for the
-arrival side, but `ProcessorConfig` does not take a `Sample()` distribution.
+`ClassService` accepts the same three fields per class. A task whose class
+has an entry uses that entry instead of the processor defaults, and within
+the chosen entry `ServiceDist` beats `ServiceRate`, which beats `ServiceMs`.
+A class entry with only `ServiceMs` does not inherit the processor's
+`ServiceDist`.
 
 ### The whole-millisecond warning
 
-An exponential service time is rounded to the nearest integer millisecond.
-The rounding bias shrinks as the mean grows: measured on a saturated server,
-the rounded mean matches the raw draw mean within 0.01 ms at means of 10,
-100 and 500 ms. Below about 10 ms the whole-millisecond grid is a visible
+An exponential or `ServiceDist` service time is rounded to the nearest
+integer millisecond. The rounding bias shrinks as the mean grows: measured on
+a saturated server, the rounded mean matches the raw draw mean within 0.01 ms
+at means of 10, 100 and 500 ms. Below about 10 ms the whole-millisecond grid is a visible
 fraction of the service time and does distort results.
 
 Rounding is not the only discrete effect, but the pump does not add a
@@ -184,6 +197,37 @@ server.OnComplete(func(task model.Task, at core.SimTime) {
 
 The hook must be read-only. It runs on the simulation path, so it may not
 schedule events, draw RNG, or mutate the simulation.
+
+## Station capacity and blocking
+
+`ProcessorConfig.Capacity` bounds the number of tasks at the station: waiting
+in the processor's input buffer plus in service. Zero (the default) is
+unbounded and preserves the processor's original behavior. With a positive
+capacity, every task delivered by the pump or by a queue's exact-time wake
+hook is admitted only while input plus in-flight is below the capacity.
+Tasks beyond it are counted by `Processor.Blocked()` and dropped at once:
+they run no hooks, are not forwarded, and never enter the input buffer.
+
+This is the service-station bound, not a queue bound. `TaskQueueConfig.Capacity`
+limits only that queue's own buffer and rejects new adds with
+`TaskQueue.Rejected()`. A queue that feeds a processor drains into the
+processor's input immediately, so a queue capacity alone does not bound the
+station. Set both when the waiting room and the station are separate limits.
+
+```go
+b.AddQueue("waiting", 0) // unbounded waiting room
+b.AddProcessor(model.ProcessorConfig{
+    Name: "server", Budget: 1, Capacity: 5, // at most 5 at the station
+    ServiceRate: 1.0 / 100.0,
+    ServiceSrc:  sim.Substream("mm1k.service"),
+})
+b.Feed(b.Queue("waiting"), b.Processor("server"))
+```
+
+A single-server station with capacity `K` and an unbounded queue in front is
+M/M/1/K when service is exponential; `Budget: c` with `Capacity: c` is an
+M/M/c/c loss system. The `System` monitor exposes the drop count as
+`<service>.<processor>.blocked`, next to `served`.
 
 ## Routing
 
@@ -251,11 +295,12 @@ work.
 
 `ClassService` gives one processor a different service time per class. A task
 whose class has an entry uses that entry; every other class uses the
-processor's `ServiceMs`/`ServiceRate`. Exponential class services draw from
-the processor's `ServiceSrc`, one draw per service in dispatch order, so a
-processor without `ClassService` keeps exactly its original draw sequence.
-`ArrivalConfig.Class` stamps every task a source injects; give concurrent
-sources distinct `Name` and `FirstID` values as usual.
+processor's `ServiceDist`/`ServiceRate`/`ServiceMs`. Exponential class
+services draw from the processor's `ServiceSrc`, one draw per service in
+dispatch order, so a processor without `ClassService` keeps exactly its
+original draw sequence. `ArrivalConfig.Class` stamps every task a source
+injects; give concurrent sources distinct `Name` and `FirstID` values as
+usual.
 
 ```go
 b.AddProcessor(model.ProcessorConfig{
@@ -441,11 +486,15 @@ with fixed seeds, runs independent replications, and asserts:
    at most about 0.2% for these runs.
 
 The cases are M/M/1 at `ρ = 0.5` and `0.8`, M/M/4 at `ρ = 0.8`
-(Erlang C), M/D/1 at `ρ = 0.8` (Pollaczek-Khinchine), a two-class M/G/1
-FCFS queue with mixed exponential service, a two-station Jackson tandem at
-`ρ = 0.8` per station, an M/M/1 with Bernoulli feedback (`p = 0.5`), an
-open Jackson network (`lb → app → db → app`), and a 10-machine,
-2-repairer M/M/c//N model. The whole package takes about 36 seconds.
+(Erlang C), M/D/1 at `ρ = 0.8` (Pollaczek-Khinchine), an M/G/1 FCFS queue
+with uniform service on `[50, 150]` ms (`E[S²] = 10,833.3` ms²), an M/M/1/K
+finite station (`K = 5`, `ρ = 0.8`, closed-form and birth-death blocking and
+mean system size), Erlang loss M/M/3/3 (offered load `a = 2`, Erlang B), a
+two-class M/G/1 FCFS queue with mixed exponential service, a two-station
+Jackson tandem at `ρ = 0.8` per station, an M/M/1 with Bernoulli feedback
+(`p = 0.5`), an open Jackson network (`lb → app → db → app`), and a
+10-machine, 2-repairer M/M/c//N model. The whole package takes about 44
+seconds.
 
 ### Measured limits
 
