@@ -25,8 +25,14 @@ type Options struct {
 	Replications int
 	// Confidence is the two-sided CI level; 0 means 0.95.
 	Confidence float64
+	// Horizon and Warmup are the simulator's run length and the initial
+	// period it discards, in the spec's time unit. 0 picks a default.
+	Horizon, Warmup float64
 	// MaxStates caps a CTMC's state space; 0 means 1,000,000.
 	MaxStates int
+	// Truncation caps the tasks a CTMC holds at each unbounded station of
+	// an open class; 0 means the CTMC refuses such a spec.
+	Truncation int
 }
 
 // Kind says how a Result was obtained.
