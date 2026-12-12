@@ -271,6 +271,9 @@ func TestRefusals(t *testing.T) {
 	wantRefusal(t, mustResolve(t, one(`{"name": "q", "servers": 1, "discipline": "priority", "service": {"a": {"dist": "erlang", "k": 2, "mean": 1}}, "priority": {"a": 0}}`), nil), "station q", "exponential")
 	wantRefusal(t, mustResolve(t, one(`{"name": "q", "servers": 0, "service": {"a": {"dist": "det", "mean": 1}}}`), nil), "station q", "det")
 
+	erlangArrivals := strings.Replace(one(`{"name": "q", "servers": 1, "capacity": 5, "service": {"a": {"dist": "exp", "mean": 1}}}`), `"arrival": {"dist": "exp", "rate": 0.1}`, `"arrival": {"dist": "erlang", "k": 2, "rate": 0.1}`, 1)
+	wantRefusal(t, mustResolve(t, erlangArrivals, nil), "class a", "Poisson")
+
 	twoMeans := `{
   "name": "two-means", "time_unit": "ms",
   "classes": [

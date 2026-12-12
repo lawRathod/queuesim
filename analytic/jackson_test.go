@@ -257,6 +257,7 @@ func TestJacksonRefusals(t *testing.T) {
 		{"PS with two servers", psTwoServers, "station q", "PS needs one server"},
 		{"LCFS-PR", lcfsOpen, "station q", "does not support the lcfs-pr"},
 		{"priority", priorityOpen, "station q", "does not support the priority"},
+		{"non-Poisson arrivals", strings.Replace(mm1, `"arrival": {"dist": "exp", "rate": 0.8}`, `"arrival": {"dist": "erlang", "k": 2, "rate": 0.8}`, 1), "class job", "Poisson"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

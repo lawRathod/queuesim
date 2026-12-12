@@ -25,6 +25,14 @@ func (Backend) Name() string { return "ctmc" }
 // station with no capacity is reported by Solve instead.
 func (Backend) Check(r *spec.Resolved) []spec.Refusal {
 	var out []spec.Refusal
+	for c := range r.Classes {
+		if r.Classes[c].Open && r.Classes[c].Arrival.Kind != spec.Exp {
+			out = append(out, spec.Refusal{
+				Element: "class " + r.Classes[c].Name,
+				Reason:  "the ctmc needs Poisson (exp) arrivals, not " + r.Classes[c].Arrival.Kind,
+			})
+		}
+	}
 	for s := range r.Stations {
 		st := &r.Stations[s]
 		visiting := visitingClasses(r, s)

@@ -28,6 +28,11 @@ func (Jackson) Check(r *spec.Resolved) []spec.Refusal {
 				Element: "class " + r.Classes[c].Name,
 				Reason:  "jackson's product form needs every class open",
 			})
+		} else if r.Classes[c].Arrival.Kind != spec.Exp {
+			out = append(out, spec.Refusal{
+				Element: "class " + r.Classes[c].Name,
+				Reason:  "jackson needs Poisson (exp) arrivals, not " + r.Classes[c].Arrival.Kind,
+			})
 		}
 	}
 	for s := range r.Stations {
