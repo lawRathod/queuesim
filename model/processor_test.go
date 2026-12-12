@@ -210,6 +210,34 @@ func TestProcessorDeterminism(t *testing.T) {
 	}
 }
 
+func TestProcessorArriveHookSeesAdmission(t *testing.T) {
+	sim := newSim(t)
+	p := NewProcessor(sim, ProcessorConfig{Name: "svc", Budget: 1, ServiceMs: 100, Capacity: 2})
+	type arrival struct {
+		id       uint64
+		at       int64
+		admitted bool
+	}
+	var seen []arrival
+	p.OnArrive(func(task Task, at core.SimTime, admitted bool) {
+		seen = append(seen, arrival{task.ID, at.Int64(), admitted})
+	})
+	p.Enqueue([]Task{{ID: 1}, {ID: 2}, {ID: 3}})
+	p.Tick(sim.Now())
+	sim.Advance(101)
+	p.Enqueue([]Task{{ID: 4}})
+
+	want := []arrival{{1, 0, true}, {2, 0, true}, {3, 0, false}, {4, 101, true}}
+	if len(seen) != len(want) {
+		t.Fatalf("OnArrive calls = %+v, want %+v", seen, want)
+	}
+	for i := range want {
+		if seen[i] != want[i] {
+			t.Fatalf("OnArrive calls = %+v, want %+v", seen, want)
+		}
+	}
+}
+
 func TestProcessorCompletionHook(t *testing.T) {
 	sim := newSim(t)
 	p := NewProcessor(sim, ProcessorConfig{Name: "svc", Budget: 2, ServiceMs: 5})

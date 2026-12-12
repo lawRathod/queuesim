@@ -126,6 +126,9 @@ type Processor struct {
 	// at the completion instant. The topology disables it at the horizon so
 	// the tail does not start services past the run window.
 	exactDispatch bool
+	// onArrive runs once per task offered to the processor's Enqueue, with
+	// the delivery time and whether the station admitted it.
+	onArrive []func(Task, core.SimTime, bool)
 	// onComplete runs once per completed service with the task and its
 	// completion time, before the task is routed.
 	onComplete []func(Task, core.SimTime)
@@ -212,6 +215,17 @@ func (p *Processor) InFlight() int { return p.inflight }
 // Budget returns the configured in-flight budget (0 = unlimited).
 func (p *Processor) Budget() int { return p.cfg.Budget }
 
+// OnArrive registers a callback invoked once per task offered to Enqueue,
+// after the admission decision: admitted is true when the task entered the
+// input buffer and false when Capacity rejected it. The callback receives the
+// delivery time and has the same read-only rules as OnComplete.
+func (p *Processor) OnArrive(fn func(Task, core.SimTime, bool)) {
+	if fn == nil {
+		panic("model: OnArrive requires a non-nil func")
+	}
+	p.onArrive = append(p.onArrive, fn)
+}
+
 // OnComplete registers a callback invoked once per completed service, with
 // the task and its completion time. Callbacks run in registration order,
 // before the task is forwarded to the processor's output edges. They must be
@@ -275,18 +289,23 @@ func (p *Processor) addOutput(dst *TaskQueue, net *Network, route RouteMode, wei
 // topology's delivery paths: the pump and a queue's exact-time wake hook).
 // Deterministic: appended in call order. With Capacity > 0 each task is
 // admitted only while input plus in-flight is below the capacity; the rest
-// are counted by Blocked and dropped without running hooks or forwarding.
+// are counted by Blocked and dropped without running completion hooks or
+// forwarding. OnArrive observers see every offered task and the decision.
 func (p *Processor) Enqueue(tasks []Task) {
-	if p.cfg.Capacity == 0 {
-		p.input = append(p.input, tasks...)
-		return
+	var now core.SimTime
+	if len(p.onArrive) > 0 {
+		now = p.sim.Now()
 	}
 	for _, task := range tasks {
-		if len(p.input)+p.inflight >= p.cfg.Capacity {
+		admitted := p.cfg.Capacity == 0 || len(p.input)+p.inflight < p.cfg.Capacity
+		if admitted {
+			p.input = append(p.input, task)
+		} else {
 			p.blocked++
-			continue
 		}
-		p.input = append(p.input, task)
+		for _, fn := range p.onArrive {
+			fn(task, now, admitted)
+		}
 	}
 }
 
