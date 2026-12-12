@@ -9,8 +9,7 @@ Thanks for taking a look. Issues and pull requests are welcome.
    pinned value in the same commit and explain why.
 2. **Sampling is a pure read.** `Snapshot()` (and anything a tick hook calls)
    must not draw RNG, mutate model state, or iterate a map. The test
-   `internal/lab.TestSnapshotHookIsNeutral` enforces this for the Temporal
-   path.
+   `lab.TestSnapshotHookIsNeutral` enforces this for the Temporal path.
 3. **No new dependencies.** The module has zero third-party requirements and
    the dashboard loads nothing from the network. Keep it that way unless there
    is a very good reason.
@@ -21,7 +20,7 @@ Thanks for taking a look. Issues and pull requests are welcome.
 
 ## Good first contributions
 
-- Add a scenario: a new preset in `internal/lab/scenarios.go` that isolates one
+- Add a scenario: a new preset in `lab/scenarios.go` that isolates one
   mechanism. A short "what to watch" list is more valuable than another chart.
 - Improve a chart or the mechanism map in
   `internal/webui/assets/app.js` (vanilla JS, no build step).
@@ -32,7 +31,7 @@ Thanks for taking a look. Issues and pull requests are welcome.
 ## Adding a scenario
 
 1. Add an entry to `temporalScenarios` or `tasqueueScenarios` in
-   `internal/lab/scenarios.go` (id, text, preset, `run`).
+   `lab/scenarios.go` (id, text, preset, `run`).
 2. Run it from the CLI to sanity-check the numbers:
 
    ```bash
@@ -41,13 +40,13 @@ Thanks for taking a look. Issues and pull requests are welcome.
 
 3. Open the dashboard and check the charts are informative, the diagram
    animates, and the "what to watch" claims are true.
-4. `go test ./internal/lab` — the catalog test verifies ids, knob defaults,
+4. `go test ./lab` — the catalog test verifies ids, knob defaults,
    and that every chart references a real series.
 
 ## Adding a knob
 
 1. Add metadata to `temporalKnobs`/`tasqueueKnobs` in
-   `internal/lab/knobs.go`.
+   `lab/knobs.go`.
 2. Apply it in `applyTemporal`/`applyTasqueue`, and seed its default in the
    corresponding `*Defaults` map.
 3. If the model config has no field for it, add one and thread it through the

@@ -6,10 +6,11 @@ path.**
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ cmd/queuesim        serve · list · run · export              │
+│ cmd/queuesim        tiny main → cli.Main()                    │
+│ cli/                serve · list · run · export              │
 ├──────────────────────────────────────────────────────────────┤
 │ internal/webui      HTTP API, embedded dashboard             │
-│ internal/lab        scenarios, knobs, trace capture, sweeps   │
+│ lab/                public scenario registry, traces, sweeps │
 ├──────────────────────────────────────────────────────────────┤
 │ models/temporal     Temporal matching + history model         │
 │ models/tasqueue     Tasqueue queue + worker model             │
@@ -128,50 +129,126 @@ The server stores nothing. A response is the full artifact, and the frontend
 encodes the scenario, seed, and every knob in the URL fragment, so any view is
 a permalink. `Download trace` saves the same JSON.
 
-## Adding a scenario
+## Adding your own model
 
-A scenario is a preset plus a run function. Add an entry to
-`internal/lab/scenarios.go`:
+A scenario is a preset, a knob surface, and a run function. The public `lab`
+package owns the `Scenario` type and the registry, so a model outside this
+repository can provide all of that without forking and without Go plugins. The
+built-in Temporal and Tasqueue scenarios register through the same `Register`
+call.
+
+A custom binary is a `main` that registers its scenario and delegates to the
+standard CLI:
 
 ```go
-{
-    id: "my-scenario", model: "temporal", group: "Temporal",
-    title: "My scenario", subtitle: "One line",
-    blurb: "What happens and why it matters.",
-    watch: []string{"First thing to notice.", "Second.", "Third."},
-    defs: temporalKnobs,
-    preset: map[string]float64{
-        "burst_count": 50, "arrival_rate": 20, "sim_end_ms": 20000,
-    },
-    defaultSeed: 42,
-    run: executeTemporal,
-},
+package main
+
+import (
+    "github.com/lawRathod/queuesim/cli"
+    "github.com/lawRathod/queuesim/lab"
+)
+
+func main() {
+    lab.Register(lab.Scenario{
+        ID: "my-scenario", Model: "my-model", Group: "Mine",
+        Title: "My scenario", Subtitle: "One line",
+        Blurb:       "What happens and why it matters.",
+        WhatToWatch: []string{"First thing to notice.", "Second."},
+        Knobs:       myKnobs,
+        Preset:      map[string]float64{"arrival_rate": 20, "sim_end_ms": 20000},
+        DefaultSeed: 42,
+        Series:      mySeries,
+        Charts:      myCharts,
+        Run:         runMyModel,
+    })
+    cli.Main()
+}
 ```
 
-The catalog, knob form, chart metadata, and CLI all derive from this entry.
-If the scenario needs a knob that does not exist yet, add it to
-`temporalKnobs`/`tasqueueKnobs`, apply it in `applyTemporal`/`applyTasqueue`,
-and expose it from the model config.
+`Register` panics on an empty ID, a nil `Run`, or a duplicate ID. Registration
+normally happens before `cli.Main()`, which gives the custom binary `list`,
+`run`, `export`, `serve`, knob validation, seed sweeps, and replay
+verification. The HTTP routes and JSON shapes are unchanged: the dashboard
+builds its picker from `lab.Catalog()` and posts `lab.Request` values to the
+same endpoints.
+
+`Knobs` uses the same metadata as the built-ins (`Key`, `Label`, `Group`,
+`Kind`, range, step, default). `Preset` overrides the knob defaults per
+scenario; `DefaultSeed` is used when a request omits a seed. `Series` names
+every timeline key; `Charts` groups those keys for the UI. `Run` receives the
+fully resolved knob map (defaults ← preset ← user overrides) and the requested
+seed, and returns a `*lab.Run`.
+
+### The run function
+
+Build the model against a seeded `core.Simulation`, as the [example](../examples/custom-scenario/main.go)
+does. Use the public trace helper to sample and derive rates:
+
+```go
+trace := lab.NewTrace(mySeries, horizonMs)
+b.AddHook(func(now core.SimTime) {
+    trace.Maybe(now.Int64(), func() map[string]float64 {
+        return map[string]float64{"queue_depth": float64(q.Len())}
+    })
+})
+// ... build and run the topology ...
+trace.Finish(map[string]string{"completed_rate": "completed"})
+return &lab.Run{
+    Seed: seed.Resolve(requestedSeed), SimEndMs: horizonMs,
+    T: trace.T, V: trace.V, Metrics: myMetrics,
+    Digest: myDeterministicDigest,
+}, nil
+```
+
+`Trace.Finish` fills every declared series, including rate series that a very
+short run never sampled, so `V` always has an array for each key. `Execute`
+stamps the scenario ID, model, and resolved knobs onto the returned `Run`, and
+fills in the scenario's `Charts` and `Series` when the run leaves them empty.
+
+The digest is the replay contract: return a deterministic string over the
+run's counters and final state. The built-ins use the model monitor's
+canonical metric serialization; a custom model may use any canonical string
+that is stable for the same config and seed.
+
+Sampling must stay a pure read. Randomness belongs in the model, drawn from
+named substreams of the seeded simulation, never in the sampling closure.
+
+### Built-in scenarios
+
+`lab/scenarios.go` still defines the curated Temporal and Tasqueue presets,
+but they register via `lab.Register` in an `init` function. A new built-in
+follows the same shape as a custom one: add a `Scenario` value, give it a
+`Run` function, and register it. If it needs a knob that does not exist, add
+it to `temporalKnobs`/`tasqueueKnobs`, apply it in
+`applyTemporal`/`applyTasqueue`, and expose it from the model config.
 
 To visualize a new live quantity, add it to the model's `Snapshot`, map it in
 the corresponding `execute*` hook, list it in `series.go`, and reference it
 from a chart or the diagram (`internal/webui/assets/app.js`, `DIAGRAMS`).
 `Snapshot` must stay a pure read — the neutrality test will catch a mutation
-that moves the digest.
+that moves the digest. A model ID with no `DIAGRAMS` entry still gets the
+catalog, knobs, timeline charts, digest, and replay; the mechanism-map card is
+hidden.
+
+### Example
+
+`examples/custom-scenario` is a full binary: an M/M/c queue with failures and
+fixed-delay retries on `model.TopologyBuilder` and `model.NewPoissonSource`.
+It is the shortest complete reference for the API above.
 
 ## Testing
 
 ```bash
 go test ./model/... ./models/... ./godes/...   # engine and model semantics
-go test ./internal/...                          # scenarios, traces, HTTP
+go test ./lab/... ./internal/... ./cli/...        # scenarios, traces, HTTP, CLI
 go vet ./...
 ```
 
 The important gates:
 
-- **Determinism**: `internal/lab.TestSameConfigSameDigestAndTrace` and the
+- **Determinism**: `lab.TestSameConfigSameDigestAndTrace` and the
   model packages' `determinism_test.go` (N=5 bit-identical runs).
-- **Neutrality**: `internal/lab.TestSnapshotHookIsNeutral` proves the UI's
+- **Neutrality**: `lab.TestSnapshotHookIsNeutral` proves the UI's
   sampling hook does not move the digest.
 - **Contract**: every scenario runs, every chart references a real series, and
   every knob default is inside its own range.
