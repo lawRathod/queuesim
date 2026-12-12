@@ -28,9 +28,14 @@ go test -v ./validation
 
 A model is a `core.Simulation` plus a `model.TopologyBuilder`. The builder
 owns queues, processors, workers, and the pump. The pump runs every simulated
-millisecond (configurable with `SetPump`), drains each queue into the
-processors it feeds, ticks each processor, then calls the hooks. A `Task`
-carries `ID`, `Attempt`, `Class`, and `BornMs` (the scheduled arrival time).
+millisecond (configurable with `SetPump`), delivers due queue and network
+work, moves queued tasks into the processors they feed, ticks each processor,
+then calls the hooks. Dispatch itself is exact-time: a completed service
+starts the next buffered task at that instant, and a task added directly to a
+queue starts its downstream processor at the arrival instant when capacity is
+free. The pump tick catches work whose due time lands on a boundary and
+drives hook sampling. A `Task` carries `ID`, `Attempt`, `Class`, and `BornMs`
+(the scheduled arrival time).
 
 ```go
 sim, err := core.NewSimulation(seed, core.FIFOPolicy{})
@@ -54,11 +59,12 @@ if err != nil {
 topo.Run()
 ```
 
-`SetEnd` is the pump horizon. Events already scheduled at the horizon still
-fire after the pump stops, so completions in the tail are not lost. The
-`System` authoring surface (see [`model/README.md`](../model/README.md)) wraps
-this pattern with named services and automatic monitoring. The examples use
-the builder directly because they need only one or two stages.
+`SetEnd` is the pump horizon. The final tick disarms exact-time dispatch, so
+events already scheduled at the horizon still fire and completions in the
+tail are not lost, but no new service starts past the horizon. The `System`
+authoring surface (see [`model/README.md`](../model/README.md)) wraps this
+pattern with named services and automatic monitoring. The examples use the
+builder directly because they need only one or two stages.
 
 ## Arrivals
 
@@ -148,14 +154,20 @@ arrival side, but `ProcessorConfig` does not take a `Sample()` distribution.
 ### The whole-millisecond warning
 
 An exponential service time is rounded to the nearest integer millisecond.
-For an exponential distribution with mean `1/λ`, the rounded sample
-has mean `1/λ + 0.5` ms. At a 10 ms mean that is 5%; at 100 ms it is
-0.5%. This is why the examples and validation use a 100 ms mean service.
+The rounding bias shrinks as the mean grows: measured on a saturated server,
+the rounded mean matches the raw draw mean within 0.01 ms at means of 10,
+100 and 500 ms. Below about 10 ms the whole-millisecond grid is a visible
+fraction of the service time and does distort results.
 
-The rounding is not the only discrete effect. At high utilization, the 1 ms
-pump granularity is amplified by queueing. The validation package uses a
-moderate repair load for that reason; see [Validation](#validation) for the
-measured high-load numbers.
+Rounding is not the only discrete effect, but the pump does not add a
+dispatch delay. At the default 1 ms cadence a completion event is scheduled
+before the pump event for the same millisecond, so a freed server starts its
+next task in that millisecond; a direct queue handoff also starts the
+downstream processor at once. The high-load repair case in
+[Validation](#validation) confirms this: no completion with available work
+waited for a tick. What remains at high utilization is the finite-horizon
+variance of a short sample; use a longer horizon when the utilization is
+near 1.
 
 ### Completion observations
 
@@ -235,9 +247,10 @@ gets queue-depth gauges, and each processor gets:
 truncated. Histograms are integer log-scale buckets with `MeanMs()` and
 percentiles.
 
-**Read the processor, not only the queue.** The pump moves work out of the
-in-port queue into the processor's input buffer before it is dispatched.
-A queue-depth gauge alone looks empty while the processor is backlogged. The
+**Read the processor, not only the queue.** Queue delivery (a pump drain or an
+exact-time handoff) moves work out of the in-port queue and into the
+processor's input buffer or service before it is dispatched. A queue-depth
+gauge alone can look empty while the processor is backlogged. The
 automatic `backlog` gauge exists for exactly this reason.
 
 ### Hooks with a `TopologyBuilder`
@@ -258,7 +271,8 @@ Hooks run after the queue drain and the processor tick at each pump boundary.
 A time average of the samples is the time-average queue length. For a
 processor-stage metric, include both `InputLen` and `InFlight`: the former is
 the waiting line, the latter is in service. The `System` metrics do this for
-you.
+you. A completion or direct handoff can dispatch between pump boundaries;
+those dispatches are reflected in the next sample.
 
 ### Throughput and Little's law
 
@@ -381,20 +395,23 @@ limits. Two results are worth knowing:
   100 and 500 ms, and the effective service time (horizon ÷ completions)
   matches the draws within 0.5%. Below about 10 ms the whole-millisecond grid
   does distort results; see the pump notes in `model/README.md`.
-- **High-load machine repair reads about 2% high.** With 10 machines, 2
-  repairers, MTBF 1250 ms, MTTR 500 ms (repair utilization about 97%), 40
-  replications at 400 s gave Lq 3.255 with CI [3.204, 3.307] against the
-  birth-death value 3.195, and mean wait 852.7 ms with CI [831.5, 873.8]
-  against 821.6. The cause is not yet established; the 1 ms dispatch grid is
-  the leading suspect. The validated case uses MTBF 1000 ms and MTTR 100 ms
-  (repair utilization about 45%), where the analytic values are inside the
-  CIs. If you model a repair shop near 100% utilization, treat the last few
-  percent as approximate.
+- **High-load machine repair is a horizon-length limit, not a dispatch
+  limit.** With 10 machines, 2 repairers, MTBF 1250 ms, MTTR 500 ms (repair
+  utilization about 97%), root seed 2026, 40 replications at 400 s with a
+  100 s warm-up read Lq 3.197, CI [3.136, 3.258], against the birth-death
+  value 3.195, and mean wait 834.8 ms, CI [808.9, 860.7], against 821.6. At
+  2000 s with a 500 s warm-up (30 replications) the same model reads Lq 3.198,
+  CI [3.172, 3.224], and mean wait 822.1 ms, CI [810.8, 833.4]. The pump adds
+  no dispatch delay here: in a representative 400 s replication, all 1,573 life and
+  1,565 fix completions executed before the pump at their millisecond, and
+  every fix completion with a free machine started the next life at the same
+  instant. At 97% utilization a 400 s window is noisy; use a longer horizon
+  for a tight CI. The validated case (MTBF 1000 ms, MTTR 100 ms) pins the
+  moderate-load operating point.
 
-These are limits of a 1 ms discrete simulation, not a reason to loosen a
-check. Keep mean service times at 10 ms or more, keep utilization away from
-1 when you need quantitative accuracy, and validate the operating point you
-actually care about.
+These are limits of whole-millisecond simulated time, not a reason to loosen a
+check. Keep mean service times at 10 ms or more, and validate the operating
+point you actually care about; give utilization near 1 a long enough horizon.
 
 ### Adapting the suite
 

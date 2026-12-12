@@ -38,21 +38,26 @@ goroutine on a simulation path.
 ## The pump
 
 The modeling library's `System` wraps the event loop with a **pump**: a
-callback every `PumpMs` simulated milliseconds until `SimEndMs`. The models use
-that tick as their clock. This is a discrete-*time* simulation riding on a
-discrete-event core:
+callback every `PumpMs` simulated milliseconds until `SimEndMs`. The pump tick
+drives sampling and delivers future-dated queue and network work. Processor
+dispatch does not wait for it: a service completion starts the next buffered
+task at the same simulated instant, and a direct queue handoff starts the
+downstream processor at the arrival instant.
 
 - `System.Run()` runs the pump to the horizon, then lets remaining events fire
-  (the tail), so counters cover the whole trace. `Result.SimEndMs` reports the
-  configured horizon; `Result.TailEndMs` reports when the last tail event ran.
+  (the tail), so counters cover the whole trace. The final tick disarms
+  exact-time dispatch, so the tail has no new service starts.
+  `Result.SimEndMs` reports the configured horizon; `Result.TailEndMs` reports
+  when the last tail event ran.
 - `System.AddTickHook(fn)` registers a read-only observer that runs after the
   model's own tick. The lab attaches its sampler there.
 - Monitoring is registered automatically; `monitor.Sample()` is a pure read.
 
-The pump cadence is a deliberate trade-off: exact-time events would be faster
-and cadence-free, but a fixed tick makes the mechanism order easy to reason
-about and the trace easy to sample. The cost is linear in
-`SimEndMs / PumpMs`.
+The pump cadence is a deliberate trade-off. A fixed tick makes state sampling
+and future-dated delivery easy to reason about, and its cost is linear in
+`SimEndMs / PumpMs`. Exact-time dispatch removes the tick from the
+completion-to-service path, so the cadence no longer sets the latency
+granularity of a queueing chain.
 
 ## The models
 
