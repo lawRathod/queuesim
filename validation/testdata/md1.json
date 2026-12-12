@@ -1,0 +1,10 @@
+{
+  "name": "md1",
+  "time_unit": "ms",
+  "parameters": {"rate": 0.008, "service_ms": 100},
+  "classes": [{"name": "job", "arrival": {"dist": "exp", "rate": "$rate"}}],
+  "stations": [
+    {"name": "q", "servers": 1, "service": {"job": {"dist": "det", "mean": "$service_ms"}}}
+  ],
+  "routing": {"job": {"source": {"q": 1}, "q": {"sink": 1}}}
+}

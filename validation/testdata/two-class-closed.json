@@ -1,0 +1,22 @@
+{
+  "name": "two-class-closed",
+  "time_unit": "s",
+  "classes": [
+    {"name": "a", "population": 2, "ref_station": "s1"},
+    {"name": "b", "population": 3, "ref_station": "s1"}
+  ],
+  "stations": [
+    {"name": "s1", "servers": 1, "service": {
+      "a": {"dist": "exp", "mean": 0.1},
+      "b": {"dist": "exp", "mean": 0.1}
+    }},
+    {"name": "s2", "servers": 1, "service": {
+      "a": {"dist": "exp", "mean": 0.2},
+      "b": {"dist": "exp", "mean": 0.2}
+    }}
+  ],
+  "routing": {
+    "a": {"s1": {"s2": 1}, "s2": {"s1": 1}},
+    "b": {"s1": {"s2": 1}, "s2": {"s1": 1}}
+  }
+}

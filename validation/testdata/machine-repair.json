@@ -1,0 +1,11 @@
+{
+  "name": "machine-repair",
+  "time_unit": "ms",
+  "parameters": {"machines": 10},
+  "classes": [{"name": "machine", "population": "$machines", "ref_station": "life"}],
+  "stations": [
+    {"name": "life", "servers": 0, "service": {"machine": {"dist": "exp", "mean": 1000}}},
+    {"name": "fix",  "servers": 2, "service": {"machine": {"dist": "exp", "mean": 100}}}
+  ],
+  "routing": {"machine": {"life": {"fix": 1}, "fix": {"life": 1}}}
+}

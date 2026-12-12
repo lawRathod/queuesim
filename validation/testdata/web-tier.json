@@ -1,0 +1,15 @@
+{
+  "name": "web-tier",
+  "time_unit": "ms",
+  "parameters": {"rate": 0.008, "app_servers": 4, "db_ms": 20, "db_share": 0.7},
+  "classes": [{"name": "req", "arrival": {"dist": "exp", "rate": "$rate"}}],
+  "stations": [
+    {"name": "lb",  "servers": 1, "service": {"req": {"dist": "exp", "mean": 10}}},
+    {"name": "app", "servers": "$app_servers", "service": {"req": {"dist": "exp", "mean": 30}}},
+    {"name": "db",  "servers": 1, "service": {"req": {"dist": "exp", "mean": "$db_ms"}}}
+  ],
+  "routing": {"req": {
+    "source": {"lb": 1}, "lb": {"app": 1},
+    "app": {"db": "$db_share", "sink": 0.3}, "db": {"app": 1}
+  }}
+}

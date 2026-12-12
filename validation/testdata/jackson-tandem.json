@@ -1,0 +1,11 @@
+{
+  "name": "jackson-tandem",
+  "time_unit": "ms",
+  "parameters": {"rate": 0.008},
+  "classes": [{"name": "job", "arrival": {"dist": "exp", "rate": "$rate"}}],
+  "stations": [
+    {"name": "cut",  "servers": 1, "service": {"job": {"dist": "exp", "mean": 100}}},
+    {"name": "weld", "servers": 1, "service": {"job": {"dist": "exp", "mean": 100}}}
+  ],
+  "routing": {"job": {"source": {"cut": 1}, "cut": {"weld": 1}, "weld": {"sink": 1}}}
+}

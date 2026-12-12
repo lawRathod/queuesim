@@ -1,0 +1,19 @@
+{
+  "name": "multiclass-mg1",
+  "time_unit": "ms",
+  "parameters": {"rate0": 0.004, "rate1": 0.002, "mean0": 50, "mean1": 150},
+  "classes": [
+    {"name": "a", "arrival": {"dist": "exp", "rate": "$rate0"}},
+    {"name": "b", "arrival": {"dist": "exp", "rate": "$rate1"}}
+  ],
+  "stations": [
+    {"name": "q", "servers": 1, "service": {
+      "a": {"dist": "exp", "mean": "$mean0"},
+      "b": {"dist": "exp", "mean": "$mean1"}
+    }}
+  ],
+  "routing": {
+    "a": {"source": {"q": 1}, "q": {"sink": 1}},
+    "b": {"source": {"q": 1}, "q": {"sink": 1}}
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "central-server",
+  "time_unit": "s",
+  "parameters": {"users": 20},
+  "classes": [{"name": "user", "population": "$users", "ref_station": "term"}],
+  "stations": [
+    {"name": "term",  "servers": 0, "service": {"user": {"dist": "exp", "mean": 5}}},
+    {"name": "cpu",   "servers": 1, "service": {"user": {"dist": "exp", "mean": 0.02}}},
+    {"name": "disk1", "servers": 1, "service": {"user": {"dist": "exp", "mean": 0.03}}},
+    {"name": "disk2", "servers": 1, "service": {"user": {"dist": "exp", "mean": 0.05}}}
+  ],
+  "routing": {"user": {
+    "term": {"cpu": 1},
+    "cpu": {"disk1": 0.6, "disk2": 0.3, "term": 0.1},
+    "disk1": {"cpu": 1}, "disk2": {"cpu": 1}
+  }}
+}

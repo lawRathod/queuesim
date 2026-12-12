@@ -1,0 +1,11 @@
+{
+  "name": "mg1-uniform",
+  "time_unit": "ms",
+  "parameters": {"rate": 0.008, "min_ms": 50, "max_ms": 150},
+  "classes": [{"name": "job", "arrival": {"dist": "exp", "rate": "$rate"}}],
+  "stations": [
+    {"name": "q", "servers": 1,
+     "service": {"job": {"dist": "uniform", "min": "$min_ms", "max": "$max_ms"}}}
+  ],
+  "routing": {"job": {"source": {"q": 1}, "q": {"sink": 1}}}
+}
