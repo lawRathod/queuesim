@@ -1,5 +1,6 @@
 // Package cli implements the queuesim command line: an interactive
-// dashboard, a one-shot runner, and a trace exporter. Custom binaries import
+// dashboard, a one-shot runner, a trace exporter, and the analyzer for
+// declarative specs. Custom binaries import
 // this package and call Main after registering their scenarios.
 package cli
 
@@ -46,6 +47,8 @@ func Main() {
 		run(os.Args[2:])
 	case "export":
 		export(os.Args[2:])
+	case "analyze":
+		analyzeCmd(os.Args[2:])
 	case "version", "-version", "--version":
 		fmt.Printf("queuesim %s (%s %s/%s)\n", Version, runtime.Version(), runtime.GOOS, runtime.GOARCH)
 	case "help", "-h", "--help":
@@ -67,6 +70,9 @@ usage:
                                                     run once and print the summary
   queuesim export -scenario ID [-seed N] [-set k=v,...] [-o file]
                                                     write the full trace as JSON
+  queuesim analyze SPEC.json [-set name=v,...] [-backends b,...] [-json]
+                                                    solve a declarative spec with every
+                                                    backend that accepts it and cross-check
   queuesim version
 
 knobs are the scenario's keys, e.g. -set arrival_rate=20,pollers_act=1

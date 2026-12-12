@@ -1,0 +1,17 @@
+{
+  "name": "two-class-fcfs",
+  "time_unit": "s",
+  "classes": [
+    {"name": "a", "population": 2, "ref_station": "z"},
+    {"name": "b", "population": 1, "ref_station": "z"}
+  ],
+  "stations": [
+    {"name": "z",  "servers": 0, "service": {"a": {"dist": "exp", "mean": 1}, "b": {"dist": "exp", "mean": 2}}},
+    {"name": "s1", "servers": 1, "service": {"a": {"dist": "exp", "mean": 0.3}, "b": {"dist": "exp", "mean": 0.6}}},
+    {"name": "s2", "servers": 1, "service": {"a": {"dist": "exp", "mean": 0.5}, "b": {"dist": "exp", "mean": 0.2}}}
+  ],
+  "routing": {
+    "a": {"z": {"s1": 1}, "s1": {"s2": 1}, "s2": {"z": 1}},
+    "b": {"z": {"s1": 1}, "s1": {"s2": 1}, "s2": {"z": 1}}
+  }
+}

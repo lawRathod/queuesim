@@ -151,6 +151,36 @@ deterministic digest. [docs/modeling.md](docs/modeling.md) is the cookbook for
 the model-building side, with [examples/](examples/) covering M/M/1, M/M/c,
 a Jackson tandem, and machine repair.
 
+## Declare a queueing network once, analyze it five ways
+
+A queueing network can also be a JSON spec: classes, stations, service
+distributions, and routing, with `"$name"` parameters you can override.
+`queuesim analyze` runs every backend that accepts the spec, prints their
+answers side by side, and flags any pair that disagrees:
+
+```sh
+go run ./cmd/queuesim analyze examples/specs/web-tier.json
+go run ./cmd/queuesim analyze examples/specs/central-server.json -set users=40
+go run ./cmd/queuesim analyze examples/specs/mm1k.json -backends ctmc,simulate -json
+```
+
+| Backend | Answer | Covers |
+|---|---|---|
+| `bounds` | intervals | open networks, or one closed class; any service distribution |
+| `jackson` | exact | open product-form networks (FCFS exponential, PS, delay) |
+| `mva` | exact | closed product-form networks: multiclass, or multi-server with one class |
+| `ctmc` | exact | small models with Erlang or hyperexponential service, capacities, priority, and multiclass FCFS; open models need `-truncation` |
+| `simulate` | 95% CI | FCFS networks with any distribution, via the simulator |
+
+A backend that can't solve a spec says which station or class stops it. An
+exact answer must match other exact answers, fall inside bounds, and fall
+inside the simulation's confidence interval. About one exact-against-simulation
+comparison in twenty misses by chance, so the report gives the number of
+comparisons beside the flags, and the command exits 1 when any are flagged.
+Simulation's default horizon is capped at 1,000,000 ms; pass `-horizon` for
+tighter intervals. [examples/specs](examples/specs) has four specs to start
+from.
+
 ## API
 
 | Method | Path | Purpose |
