@@ -191,20 +191,59 @@ schedule events, draw RNG, or mutate the simulation.
 processor to a downstream queue, optionally through a `Network` (delay,
 jitter, loss). `Connect(p, q, nil)` is a direct zero-cost edge.
 
-**A Processor sends each completed task to every registered output edge.**
-Edges are fan-out, not a load balancer. This is the most important routing
-detail to internalize:
+A processor's `Route` selects how each completion is sent:
+
+- `RouteBroadcast` (the default, and the zero value) sends every completed
+  task to every output edge. This is fan-out: `Connect` twice and each task
+  is added to both queues.
+- `RouteProbabilistic` sends each completion to exactly one weighted edge,
+  in the order they were connected. Set `RouteSrc` to a deterministic
+  `dists.Source` (normally `sim.Substream(...)`) and register edges with
+  `ConnectWeighted`. `ExitWeight` is the weight of leaving the network
+  instead of taking an edge, and is evaluated last. Every completion draws
+  exactly one uniform value, including a completion that exits. Weights
+  must be finite, non-negative, and sum with `ExitWeight` to a positive
+  total; `Build` returns an error naming the processor otherwise.
+- `RouteByClass` sends each completion to the edge whose `TaskClass`
+  matches `task.Class`, registered with `ConnectClass`. It draws no
+  randomness. A task with no matching edge exits. Two edges with the same
+  class on one processor are a `Build` error.
+
+A task that exits still runs `OnComplete` hooks and is counted by
+`Processor.Exited()`. `OnComplete` runs before routing, so it can't tell
+whether the task left. Use `Processor.OnExit` to record end-to-end sojourn
+in a network with feedback:
 
 ```go
-b.Connect(server, auditQueue, nil)
-b.Connect(server, resultQueue, nil)
-// Every completed task is added to BOTH auditQueue and resultQueue.
+app.OnExit(func(task model.Task, at core.SimTime) {
+    sojourn := at.Int64() - task.BornMs // time since the first arrival
+})
 ```
 
-If you want one of several destinations, do not register several edges.
-Route from a queue with a custom component, split the input into separate
-processors, or use task classes and separate paths. For a tandem, each
-processor has exactly one edge to the next queue. For a fan-out, multiple
+Do not mix edge kinds on one processor: a weighted or
+class edge on a broadcast processor (or a plain `Connect` edge on a
+probabilistic or class processor) is a `Build` error.
+
+```go
+b.AddProcessor(model.ProcessorConfig{
+    Name:       "check",
+    Route:      model.RouteProbabilistic,
+    RouteSrc:   sim.Substream("check.route"),
+    ExitWeight: 0.1, // 10% leave the network
+})
+b.ConnectWeighted(b.Processor("check"), passQueue, nil, 0.6)
+b.ConnectWeighted(b.Processor("check"), failQueue, nil, 0.3)
+```
+
+For class routing, give each task a class and register one edge per class:
+
+```go
+b.AddProcessor(model.ProcessorConfig{Name: "triage", Route: model.RouteByClass})
+b.ConnectClass(b.Processor("triage"), activityQueue, nil, model.TaskActivity)
+b.ConnectClass(b.Processor("triage"), workflowQueue, nil, model.TaskWfSchedule)
+```
+
+For a tandem, each processor has exactly one edge to the next queue. For a fan-out, multiple
 edges are exactly what you want, but each edge duplicates the task's future
 work.
 
@@ -381,8 +420,10 @@ with fixed seeds, runs independent replications, and asserts:
 
 The cases are M/M/1 at `ρ = 0.5` and `0.8`, M/M/4 at `ρ = 0.8`
 (Erlang C), M/D/1 at `ρ = 0.8` (Pollaczek-Khinchine), a two-station
-Jackson tandem at `ρ = 0.8` per station, and a 10-machine, 2-repairer
-M/M/c//N model. The whole package takes about 25 seconds.
+Jackson tandem at `ρ = 0.8` per station, an M/M/1 with Bernoulli feedback
+(`p = 0.5`), an open Jackson network (`lb → app → db → app`), and a
+10-machine, 2-repairer M/M/c//N model. The whole package takes about 32
+seconds.
 
 ### Measured limits
 
